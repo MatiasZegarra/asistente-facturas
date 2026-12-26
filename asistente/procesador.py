@@ -6,7 +6,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .almacen import Almacen, Archivo
-from .lector_pdf import diferencia, leer_pdf, leer_texto, referencias
+from .lector_general import leer_general
+from .lector_pdf import diferencia, leer_conocido, leer_texto, referencias
 from .lector_xml import leer_xml
 from .modelo import DocumentoInvalido, Factura
 from .validacion import motivo_revision
@@ -80,17 +81,23 @@ class _Lote:
 
     def pdf(self, ruta: Path, relativa: str, huella: str) -> bool:
         texto = leer_texto(_leer(ruta))
-        factura = leer_pdf(texto)
+        exacta = factura = leer_conocido(texto)
+        dudas = None
+        if factura is None:
+            try:
+                factura = leer_general(texto)
+            except DocumentoInvalido as error:
+                dudas = error
         posibles = [(factura.ruc, factura.clave)] if factura else referencias(texto)
         previas = [p for r in posibles if (p := self.almacen.buscar_referencia(*r))]
         if previas and previas[0].origen == "XML":
-            nota = diferencia(previas[0], factura, texto)
+            nota = diferencia(previas[0], exacta, texto)
             self.almacen.guardar_archivo(Archivo(relativa, huella, "PDF", "leido", nota, previas[0].id))
             return False
         if ruta.stem.casefold() in self.rechazadas or self.rechazadas.intersection(posibles):
             raise DocumentoInvalido("Su XML también está para revisar. Corrígelo primero.")
-        if factura is None:
-            raise DocumentoInvalido("No encontré su XML y no reconozco el diseño de este PDF.")
+        if dudas:
+            raise dudas
         if motivo := motivo_revision(factura):
             raise DocumentoInvalido(motivo)
         return self._guardar(factura, previas[0] if previas else None, relativa, huella)

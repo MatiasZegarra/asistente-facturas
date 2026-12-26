@@ -272,6 +272,7 @@ function ficha(b, id, fila) {
     ${linea("− Retención", dinero(r.retencion))}${linea("Monto neto", `${s} ${dinero(r.neto)}`, "f")}</dl>
     <h3>Datos de la factura</h3><dl class="da">${linea("Emisión", dia(r.fecha))}${linea("RUC", esc(r.ruc))}${linea("Concepto", esc(r.concepto))}</dl>
     <h3>Origen</h3><dl class="da">${linea(`Leída del ${esc(r.origen)}`, esc(r.archivo))}${r.pdf ? linea("PDF", `<a href="/api/facturas/${r.id}/pdf" target="_blank" rel="noopener">Ver el PDF</a>`) : ""}</dl>
+    ${r.origen === "PDF" ? '<p class="nota">No hay XML de esta factura. Comprueba los datos con el PDF.</p>' : ""}
     ${r.diferencia ? `<p class="nota">${esc(r.diferencia)}</p>` : ""}
     <h3><label for="corto">Nombre corto del proveedor</label></h3>
     <form id="fcorto"><input id="corto" maxlength="80" value="${r.nombre === r.razon_legal ? "" : esc(r.nombre)}" placeholder="Usar la razón social"><button class="o">Guardar</button></form><p id="mcorto" role="status"></p>`;

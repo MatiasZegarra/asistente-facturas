@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from asistente.lector_pdf import leer_pdf, leer_texto, referencias
+from asistente.lector_pdf import leer_conocido as leer_pdf, leer_texto, referencias
 from asistente.lector_xml import leer_xml
 from asistente.modelo import DocumentoInvalido
 from asistente.procesador import procesar
@@ -84,7 +84,7 @@ def test_solo_pdf_se_usa(almacen, carpeta):
 def test_desconocido_sin_xml_a_revision_hasta_que_llega(almacen, carpeta):
     g.pdf(F, carpeta / "a.pdf", "otro")
     procesar(carpeta, almacen)
-    assert almacen.facturas() == [] and "diseño" in motivos(almacen)["a.pdf"]
+    assert almacen.facturas() == [] and "no pude leer" in motivos(almacen)["a.pdf"]
     xml(carpeta, "b.xml")
     procesar(carpeta, almacen)
     assert len(almacen.pdfs()) == 1 and not motivos(almacen)

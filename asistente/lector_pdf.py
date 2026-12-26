@@ -63,11 +63,11 @@ def _diseno_ejemplo(texto: str) -> Factura | None:
         return None
 
 
-# Para leer otro diseño sin XML, agrega aquí una función como la anterior.
+# Diseños que se leen con exactitud. Para los demás está el lector general.
 DISENOS = (_diseno_ejemplo,)
 
 
-def leer_pdf(texto: str) -> Factura | None:
+def leer_conocido(texto: str) -> Factura | None:
     """La factura, o None si ningún diseño conocido coincide."""
     return next((f for diseno in DISENOS if (f := diseno(texto))), None)
 

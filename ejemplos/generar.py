@@ -116,6 +116,49 @@ def xml(f: Ficticia) -> bytes:
     return texto.encode("utf-8")
 
 
+def _filas(f: Ficticia, diseno: str) -> list:
+    """Diseños para probar el lector general. Una fila es un texto o varias columnas (x, texto)."""
+    ruc, nombre = PROVEEDORES[f.proveedor]
+    simbolo, moneda = ("US$", "DÓLARES AMERICANOS") if f.moneda == "USD" else ("S/", "SOLES")
+    a, m, d = f.fecha.split("-")
+    v = lambda x: f"{Decimal(x):,.2f}"
+    pct = Decimal(f.pct_detraccion or 0)
+    pct = pct if pct >= 1 else pct * 100
+    if diseno == "etiquetas":
+        return [
+            nombre, "Av. Ficticia 123 - Lima", "FACTURA ELECTRONICA", f"RUC: {ruc}", f"{f.numero}",
+            f"Fecha de Vencimiento : 30/12/{a}", f"Fecha de Emisión : {d}/{m}/{a}", f"Señor(es) : {RECEPTOR[1]}",
+            f"RUC : {RECEPTOR[0]}", f"Tipo de Moneda : {moneda}", "Cantidad Unidad Medida Descripción Valor Unitario ICBPER",
+            *[f"1.00 UNIDAD {t} {v(x)} 0.00" for t, x in f.lineas], "Valor de Venta de Operaciones Gratuitas : S/ 0.00",
+            f"Sub Total Ventas : {simbolo} {v(f.importe)}", f"Descuentos : {simbolo} 0.00", f"Valor Venta : {simbolo} {v(f.importe)}",
+            f"IGV : {simbolo} {v(f.monto_igv)}", f"Otros Cargos : {simbolo} 0.00", f"Importe Total : {simbolo} {v(f.monto_total)}",
+            *(["Operación sujeta al Sistema de Pago de Obligaciones Tributarias", f"Porcentaje de detracción: {pct:.2f}",
+               "Monto detracción: S/ 100.00"] if pct else []),
+        ]
+    if diseno == "columnas":
+        return [
+            [(50, nombre), (380, f"R.U.C. {ruc}")], [(50, "AGENTE DE RETENCIÓN"), (380, "FACTURA ELECTRÓNICA")],
+            [(50, "Calle Inventada 45"), (380, f"N° {f.numero.replace('-', ' - ')}")], "",
+            [(50, f"Cliente: {RECEPTOR[1]}"), (380, f"RUC: {RECEPTOR[0]}")],
+            [(50, "Fecha Emisión"), (180, "Fecha Vencimiento"), (320, "Moneda"), (450, "Guía de remisión")],
+            [(50, f"{d}/{m}/{a}"), (180, f"30/12/{a}"), (320, moneda), (450, "T001-88")],
+            [(50, "CANT"), (100, "DESCRIPCIÓN"), (380, "P. UNIT"), (460, "VALOR VENTA")],
+            *[[(50, "1"), (100, t), (380, v(x)), (460, v(x))] for t, x in f.lineas],
+            [(330, "OP. GRAVADA"), (440, simbolo), (480, v(f.importe))], [(330, "OP. EXONERADA"), (440, simbolo), (480, "0.00")],
+            [(330, "I.G.V. 18.00%"), (440, simbolo), (480, v(f.monto_igv))], [(330, "TOTAL A PAGAR"), (440, simbolo), (480, v(f.monto_total))],
+            f"SON: CANTIDAD EN LETRAS CON 00/100 {moneda}",
+            *([f"Operación sujeta a detracción del {pct.normalize():f}% - Cta. Banco de la Nación 00-000-000000"] if pct else []),
+            "Cta. Cte. Soles 000-1 / Cta. Cte. Dólares 000-2",
+        ]
+    mes = "enero febrero marzo abril mayo junio julio agosto setiembre octubre noviembre diciembre".split()[int(m) - 1]
+    return [  # "carta"
+        f"FACTURA DE VENTA ELECTRÓNICA {f.numero}", f"Razón social: {nombre}", f"RUC {ruc}", f"Fecha de emisión: {int(d)} de {mes} de {a}",
+        f"Facturar a: {RECEPTOR[1]}", f"RUC {RECEPTOR[0]}", "Orden de compra F999-123", "Detalle Importe",
+        *[f"{t} {simbolo} {v(x)}" for t, x in f.lineas], f"Base imponible {simbolo} {v(f.importe)}  IGV (18%) {simbolo} {v(f.monto_igv)}",
+        f"Total {simbolo} {v(f.monto_total)}", *([f"Afecto a SPOT. Tasa {pct.normalize():f}%"] if pct else []),
+    ]
+
+
 def pdf(f: Ficticia, ruta: Path, diseno: str = "ejemplo") -> None:
     from reportlab.lib.pagesizes import A4
     from reportlab.pdfgen import canvas
@@ -127,6 +170,8 @@ def pdf(f: Ficticia, ruta: Path, diseno: str = "ejemplo") -> None:
     ruc, nombre = PROVEEDORES[f.proveedor]
     if diseno == "desconocido":
         filas = ["Resumen de consumo", f"Documento {f.numero}", f"A pagar {dinero(f.monto_total)}"]
+    elif diseno in ("etiquetas", "columnas", "carta"):
+        filas = _filas(f, diseno)
     elif diseno == "otro":  # como el de un proveedor cuyo diseño no se conoce
         filas = [
             "FACTURA DE VENTA ELECTRÓNICA", f"{nombre} - {ruc}", f"{f.numero.replace('-', ' - 0000')}",
@@ -147,7 +192,8 @@ def pdf(f: Ficticia, ruta: Path, diseno: str = "ejemplo") -> None:
     y = 800
     c.setFont("Helvetica", 10)
     for fila in filas:
-        c.drawString(50, y, fila)
+        for x, texto in fila if isinstance(fila, list) else [(50, fila)]:
+            c.drawString(x, y, texto)
         y -= 18
     c.save()
 
@@ -173,6 +219,8 @@ NOTA_CREDITO = Ficticia("papelera", "FC01-0003", "2026-12-05", "PEN", (("Devoluc
 OTRA_MONEDA = Ficticia("redes", "F001-0320", "2026-12-07", "EUR", (("Licencia de software", "200.00"),))
 SOLO_PDF = Ficticia("taller", "E001-47", "2026-12-09", "PEN", (("Mantenimiento de extintores", "780.00"),), D)
 
+SOLO_PDF_GENERAL = Ficticia("luz", "F003-0533", "2026-12-14", "USD", (("Instalación de tomacorrientes", "640.00"),), D)
+
 
 def escribir(carpeta: Path) -> None:
     carpeta.mkdir(parents=True, exist_ok=True)
@@ -184,6 +232,7 @@ def escribir(carpeta: Path) -> None:
     pdf(VALIDAS[5], carpeta / f"{nombre(VALIDAS[5])}.pdf", "otro")
     # Su PDF muestra un importe distinto al del XML.
     pdf(replace(VALIDAS[7], lineas=(("Tóner para impresoras", "295.00"),)), carpeta / f"{nombre(VALIDAS[7])}.pdf")
+    pdf(SOLO_PDF_GENERAL, carpeta / f"{nombre(SOLO_PDF_GENERAL)}.pdf", "columnas")
     (carpeta / "copia-de-F001-0305.xml").write_bytes(xml(VALIDAS[3]) + b"\n")
     distinta = replace(VALIDAS[4], lineas=(("Alquiler de equipos de red", "330.00"),))
     (carpeta / "version-distinta-F001-0306.xml").write_bytes(xml(distinta))

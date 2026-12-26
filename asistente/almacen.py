@@ -125,8 +125,8 @@ class Almacen:
     def guardar_factura(self, f: Factura, archivo: str) -> int:
         self._db.execute(
             "INSERT INTO proveedores (ruc, razon_legal) VALUES (?, ?) "
-            "ON CONFLICT (ruc) DO UPDATE SET razon_legal = excluded.razon_legal",
-            (f.ruc, f.razon_legal),
+            "ON CONFLICT (ruc) DO UPDATE SET razon_legal = excluded.razon_legal WHERE ?",
+            (f.ruc, f.razon_legal, f.origen == "XML"),  # el nombre leído de un PDF es menos fiable
         )
         cursor = self._db.execute(
             "INSERT INTO facturas (ruc, numero, clave, fecha, moneda, importe, igv, total, pct_detraccion, origen, archivo) "
