@@ -1,5 +1,7 @@
 """Crea el Excel de 15 columnas con el formato de trabajo habitual."""
 import io
+import math
+import textwrap
 from datetime import datetime
 from decimal import Decimal
 
@@ -22,17 +24,32 @@ def _porcentaje(fraccion: Decimal) -> str:
     return f"{(fraccion * 100).normalize():f}%"
 
 
+def _alto(*celdas: tuple[str, int]) -> float:
+    """Alto de una fila para que quepan sus textos (texto, ancho de columna) en letra 8.
+
+    Se fija porque no todos los programas ajustan solos el alto al abrir el archivo.
+    """
+    # Las mayúsculas ocupan más; se reserva espacio por si se usa una letra más ancha.
+    lineas = max(
+        len(textwrap.wrap(texto, max(1, math.floor(ancho * (0.9 if texto.isupper() else 1.05))))) or 1 for texto, ancho in celdas
+    )
+    return min(409, max(21.6, 11.5 * lineas + 6))
+
+
 def crear_excel(almacen: Almacen, resultado: Resultado, filtros: Filtros, pregunta: str) -> bytes:
     salida = io.BytesIO()
-    libro = xlsxwriter.Workbook(salida, {"in_memory": True})
-    base = {"font_name": "Aptos Narrow", "font_size": 9, "border": 1, "valign": "vcenter"}
+    libro = xlsxwriter.Workbook(salida, {"in_memory": True, "excel_2023_theme": True})
+    # La letra va ligada al tema, como en Excel: si falta, cada programa usa su equivalente.
+    base = {"font_name": "Aptos Narrow", "font_scheme": "minor", "font_size": 9, "border": 1, "valign": "vcenter"}
     titulo = {**base, "font_size": 10, "bold": True, "align": "center", "text_wrap": True}
     f_titulo = libro.add_format(titulo)
     f_resaltado = libro.add_format({**titulo, "bg_color": "#D9F2D0"})
-    f_texto = libro.add_format({**base, "text_wrap": True})
-    f_fecha = libro.add_format({**base, "num_format": 14, "align": "center"})
+    f_texto = libro.add_format({**base, "font_size": 8, "text_wrap": True})
+    f_centro = libro.add_format({**base, "text_wrap": True, "align": "center"})
+    f_nombre = libro.add_format({**base, "font_size": 8, "text_wrap": True, "align": "center"})
+    f_fecha = libro.add_format({**base, "num_format": "dd/mm/yyyy", "align": "center"})
     f_entero = libro.add_format({**base, "num_format": "0", "align": "center"})
-    f_monto = libro.add_format({**base, "num_format": MONTO})
+    f_monto = libro.add_format({**base, "num_format": MONTO, "align": "center"})
 
     hoja = libro.add_worksheet("Facturas")
     hoja.hide_gridlines(2)
@@ -43,9 +60,10 @@ def crear_excel(almacen: Almacen, resultado: Resultado, filtros: Filtros, pregun
         hoja.write_string(0, c, texto, f_resaltado if texto in RESALTADAS else f_titulo)
     for i, f in enumerate(resultado.facturas, 1):
         n = i + 1  # número de fila en Excel
-        hoja.write_string(i, 0, f.numero, f_texto)
+        hoja.set_row(i, _alto((f.nombre, ANCHOS[2]), (f.concepto, ANCHOS[4])))
+        hoja.write_string(i, 0, f.numero, f_centro)
         hoja.write_datetime(i, 1, datetime.combine(f.fecha, datetime.min.time()), f_fecha)
-        hoja.write_string(i, 2, f.nombre, f_texto)
+        hoja.write_string(i, 2, f.nombre, f_nombre)
         hoja.write_number(i, 3, int(f.ruc), f_entero)
         hoja.write_string(i, 4, f.concepto, f_texto)
         hoja.write_string(i, 5, MONEDA_EXCEL[f.moneda], f_texto)
@@ -62,7 +80,7 @@ def crear_excel(almacen: Almacen, resultado: Resultado, filtros: Filtros, pregun
         hoja.write_number(i, 10, 0, f_monto)
         hoja.write_formula(i, 11, f"=I{n}-J{n}-K{n}", f_monto, float(f.neto))
         for c in (12, 13, 14):
-            hoja.write_blank(i, c, None, f_fecha if c == 13 else f_texto)
+            hoja.write_blank(i, c, None, f_fecha if c == 13 else f_centro)
     ultima = len(resultado.facturas) + 1
     hoja.autofilter(0, 0, ultima - 1, len(CABECERAS) - 1)
 
@@ -78,7 +96,8 @@ def crear_excel(almacen: Almacen, resultado: Resultado, filtros: Filtros, pregun
             n = i + 1
             rango = lambda col: f"Facturas!${col}$2:${col}${ultima}"
             criterio = f"{rango('D')},B{n},{rango('F')},C{n}"
-            hoja.write_string(i, 0, t.nombre, f_texto)
+            hoja.set_row(i, _alto((t.nombre, 30)))
+            hoja.write_string(i, 0, t.nombre, f_nombre)
             hoja.write_number(i, 1, int(t.ruc), f_entero)
             hoja.write_string(i, 2, MONEDA_EXCEL[t.moneda], f_texto)
             hoja.write_formula(i, 3, f"=COUNTIFS({criterio})", f_entero, t.facturas)
@@ -98,6 +117,7 @@ def crear_excel(almacen: Almacen, resultado: Resultado, filtros: Filtros, pregun
     ]
     f_izquierda = libro.add_format({**base, "num_format": "0", "align": "left"})
     for i, (nombre, valor) in enumerate(datos):
+        hoja.set_row(i, _alto((nombre, 36), (str(valor), 60)))
         hoja.write_string(i, 0, nombre, f_texto)
         if isinstance(valor, int):
             hoja.write_number(i, 1, valor, f_izquierda)

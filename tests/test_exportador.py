@@ -91,3 +91,21 @@ def test_totales_solo_si_se_agrupa(lleno):
 
 def test_sin_resultados(almacen):
     assert abrir(almacen)["Facturas"].max_row == 1
+
+
+def test_formato_como_la_hoja_de_trabajo(lleno):
+    hoja = abrir(lleno)["Facturas"]
+    for celda in hoja[2]:
+        assert celda.font.name == "Aptos Narrow" and celda.font.scheme == "minor" and celda.alignment.vertical == "center"
+        assert celda.alignment.horizontal == (None if celda.column_letter in "EF" else "center")
+    assert hoja["C2"].alignment.wrap_text and hoja["B2"].number_format == "dd/mm/yyyy"
+
+
+def test_el_alto_de_fila_deja_ver_todo_el_texto(almacen, carpeta):
+    largo = replace(g.VALIDAS[0], lineas=(("Servicio de mantenimiento preventivo y correctivo de equipos " * 4, g.VALIDAS[0].lineas[0][1]),))
+    (carpeta / "largo.xml").write_bytes(g.xml(largo))
+    procesar(carpeta, almacen)
+    hoja = abrir(almacen)["Facturas"]
+    lineas = len(hoja["E2"].value) / hoja.column_dimensions["E"].width
+    assert hoja.row_dimensions[2].height >= lineas * 11
+    assert hoja.row_dimensions[2].height > 60
