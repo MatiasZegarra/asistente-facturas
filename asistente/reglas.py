@@ -1,0 +1,262 @@
+"""Entiende las preguntas habituales sin IA.
+
+Cada regla reconoce una parte del texto y la retira. Lo que sobra es lo que no se entendió:
+si no sobra nada, la IA no hace falta.
+"""
+import calendar
+import re
+from dataclasses import dataclass, field, replace
+from datetime import date, timedelta
+from decimal import Decimal
+
+from .almacen import plano
+from .consultas import Filtros
+
+AVISO_PAGOS = "El estado y la fecha de pago no están en la aplicación, porque se llevan aparte. Te muestro las facturas sin tenerlo en cuenta."
+MESES = {
+    m: i
+    for i, nombres in enumerate(
+        ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre setiembre", "octubre", "noviembre", "diciembre"), 1
+    )
+    for m in nombres.split()
+}
+# Palabras de relleno, que no cambian la búsqueda.
+RELLENO = set(
+    "a al algo algun alguna algunas aparecen aqui busca buscame buscar cada compra compras comprobante comprobantes con cual cuales "
+    "cuando cuanta cuantas cuanto cuantos cuyo da dame de del descarga descargar deme desde donde e el ella ellas ellos emitida emitidas emitio "
+    "en encuentra es esa esas ese eso esos esta estan este esto excel facturado facturaron facturacion facturo factura facturas favor fecha "
+    "fechas fue fueron gasto gastamos gaste han hasta hay he hemos importe la las lista listado listame lo los me mes meses mi mis monto montos "
+    "muestra muestrame mostrar necesito neto nos o obtener para pasame por porfavor proveedor proveedores puedes que quiero quisiera "
+    "recibi recibidas recibimos resumen ruc saber saca sacame se sea sean ser son su suma suman sus tenemos tengo tiene tienen "
+    "toda todas todo todos total totales tu un una unas uno unos ver y ya".split()
+)
+GENERICAS = set("servicios servicio empresa comercial compania corporacion grupo peru general generales sociedad anonima cerrada hijos industrias".split())
+SEGUIMIENTO = re.compile(r"^(solo|solamente|unicamente|y|e|ahora|pero|tambien|ademas|de esas|de estas|de esos)\b")
+MES = "(" + "|".join(MESES) + ")"
+ANIO = r"(?:\s+(?:del?\s+)?(20\d\d))?"
+NUMERO = r"((?:us\$|s/\.?|\$)?\s*\d[\d,.]*(?:\s*mil\b)?)"
+FECHA = r"(\d{1,2})[/-](\d{1,2})[/-](\d{4})"
+
+
+@dataclass
+class Interpretacion:
+    filtros: Filtros
+    cambios: dict = field(default_factory=dict)  # solo lo reconocido en este texto
+    sin_entender: str = ""
+    aviso: str | None = None
+    seguimiento: bool = False
+
+
+def _fin_de_mes(anio: int, mes: int) -> date:
+    return date(anio, mes, calendar.monthrange(anio, mes)[1])
+
+
+def _monto(texto: str) -> Decimal | None:
+    limpio = re.sub(r"us\$|s/\.?|\$|\s", "", texto)
+    mil = limpio.endswith("mil")
+    limpio = limpio.removesuffix("mil").rstrip(".,")
+    if re.fullmatch(r"\d{1,3}(\.\d{3})+", limpio):  # 1.000 como separador de miles
+        limpio = limpio.replace(".", "")
+    limpio = limpio.replace(",", "")
+    if not re.fullmatch(r"\d{1,10}(\.\d{1,2})?", limpio):
+        return None
+    return Decimal(limpio) * (1000 if mil else 1)
+
+
+class _Lector:
+    def __init__(self, texto: str, hoy: date):
+        self.texto = f" {' '.join(plano(texto).split())} "
+        self.hoy = hoy
+        self.cambios: dict = {}
+
+    def tomar(self, patron: str, accion) -> None:
+        """Retira cada coincidencia cuya acción no devuelva False."""
+        self.texto = re.sub(patron, lambda m: m[0] if accion(m) is False else " | ", self.texto)
+
+    def poner(self, **cambios) -> None:
+        self.cambios.update(cambios)
+
+    # Fechas
+    def _anio(self, mes: int, anio: str | None) -> int:
+        """Sin año, un mes es el más reciente que ya empezó."""
+        return int(anio) if anio else self.hoy.year - (mes > self.hoy.month)
+
+    def _meses(self, m1: str, a1: str | None, m2: str, a2: str | None) -> None:
+        i, f = MESES[m1], MESES[m2]
+        fin = self._anio(f, a2)
+        inicio = int(a1) if a1 else fin - (i > f)
+        self.poner(desde=date(inicio, i, 1), hasta=_fin_de_mes(fin, f))
+
+    def _seguidos(self, m) -> bool | None:
+        """Octubre y noviembre es un periodo; octubre y diciembre no lo es."""
+        if (MESES[m[3]] - MESES[m[1]]) % 12 != 1:
+            self.sueltos = True
+            return False
+        self._meses(*m.groups())
+
+    def _dias(self, *partes) -> bool | None:
+        try:
+            fechas = [date(int(a), int(m), int(d)) for d, m, a in partes]
+        except ValueError:
+            return False
+        self.poner(desde=min(fechas), hasta=max(fechas))
+
+    def _un_limite(self, clave: str, m) -> bool | None:
+        try:
+            self.poner(**{clave: date(int(m[3]), int(m[2]), int(m[1]))})
+        except ValueError:
+            return False
+
+    def _mes_unico(self, m) -> None:
+        self._meses(m[1], m[2], m[1], m[2])
+
+    def fechas(self) -> None:
+        h = self.hoy
+        self.sueltos = False
+        anterior = date(h.year, h.month, 1) - timedelta(days=1)
+        t = (h.month - 1) // 3  # trimestre actual, desde 0
+        at, tt = (h.year, t - 1) if t else (h.year - 1, 3)
+        dia_mes = lambda d, m, a: (d, MESES[m], self._anio(MESES[m], a))
+
+        self.tomar(rf"\b(?:del?|entre)?\s*(?:el\s+)?{FECHA}\s+(?:al?|y|hasta)\s+(?:el\s+)?{FECHA}", lambda m: self._dias(m.groups()[:3], m.groups()[3:]))
+        self.tomar(rf"\b(?:desde|a partir)\s+(?:del?\s+)?(?:el\s+)?{FECHA}", lambda m: self._un_limite("desde", m))
+        self.tomar(rf"\bhasta\s+(?:el\s+)?{FECHA}", lambda m: self._un_limite("hasta", m))
+        self.tomar(FECHA, lambda m: self._dias(m.groups()))
+        self.tomar(rf"\b(\d{{1,2}})\s+(?:al?|y)\s+(?:el\s+)?(\d{{1,2}})\s+de\s+{MES}\b{ANIO}", lambda m: self._dias(dia_mes(m[1], m[3], m[4]), dia_mes(m[2], m[3], m[4])))
+        self.tomar(rf"\b(\d{{1,2}})\s+de\s+{MES}\b{ANIO}", lambda m: self._dias(dia_mes(m[1], m[2], m[3])))
+        self.tomar(rf"\b{MES}{ANIO}\s+(?:a|al|hasta)\s+{MES}\b{ANIO}", lambda m: self._meses(*m.groups()))
+        self.tomar(rf"\bentre\s+{MES}{ANIO}\s+y\s+{MES}\b{ANIO}", lambda m: self._meses(*m.groups()))
+        self.tomar(rf"\b{MES}{ANIO}\s+y\s+{MES}\b{ANIO}", self._seguidos)
+        if not self.sueltos:
+            self.tomar(rf"\b{MES}\b{ANIO}", self._mes_unico)
+        self.tomar(r"\b(?:este|presente) mes\b", lambda m: self.poner(desde=h.replace(day=1), hasta=_fin_de_mes(h.year, h.month)))
+        self.tomar(r"\b(?:mes (?:pasado|anterior)|ultimo mes)\b", lambda m: self.poner(desde=anterior.replace(day=1), hasta=anterior))
+        self.tomar(r"\beste ano\b", lambda m: self.poner(desde=date(h.year, 1, 1), hasta=date(h.year, 12, 31)))
+        self.tomar(r"\bano (?:pasado|anterior)\b", lambda m: self.poner(desde=date(h.year - 1, 1, 1), hasta=date(h.year - 1, 12, 31)))
+        self.tomar(r"\beste trimestre\b", lambda m: self.poner(desde=date(h.year, t * 3 + 1, 1), hasta=_fin_de_mes(h.year, t * 3 + 3)))
+        self.tomar(r"\b(?:ultimo trimestre|trimestre (?:pasado|anterior))\b", lambda m: self.poner(desde=date(at, tt * 3 + 1, 1), hasta=_fin_de_mes(at, tt * 3 + 3)))
+        self.tomar(r"\bultimos (\d{1,3}) dias\b", lambda m: self.poner(desde=h - timedelta(days=int(m[1])), hasta=h))
+        self.tomar(r"\bhoy\b", lambda m: self.poner(desde=h, hasta=h))
+        self.tomar(r"\bayer\b", lambda m: self.poner(desde=h - timedelta(days=1), hasta=h - timedelta(days=1)))
+
+    def anio_suelto(self) -> None:
+        self.tomar(r"\b(?:ano\s+)?(20\d\d)\b", lambda m: False if "desde" in self.cambios else self.poner(desde=date(int(m[1]), 1, 1), hasta=date(int(m[1]), 12, 31)))
+
+    # Resto de filtros
+    def numero(self) -> None:
+        self.tomar(r"\b([a-z][a-z0-9]{3})\s?-\s?(\d{1,8})\b", lambda m: self.poner(numero=f"{m[1]}-{m[2]}".upper()))
+        self.tomar(r"\b(?:factura|numero|nro\.?|n°)\s+(?:(?:numero|nro\.?|n°)\s*)?(?!20\d\d\b)(\d{1,8})\b", lambda m: self.poner(numero=m[1]))
+
+    def montos(self) -> None:
+        def limite(clave: str, grupo: int = 1):
+            def accion(m):
+                valor = _monto(m[grupo])
+                if valor is None:
+                    return False
+                self.poner(**{clave: valor})
+                self._simbolo(m[0])
+            return accion
+
+        def entre(m):
+            a, b = _monto(m[1]), _monto(m[2])
+            if a is None or b is None:
+                return False
+            self.poner(total_minimo=min(a, b), total_maximo=max(a, b))
+            self._simbolo(m[0])
+
+        self.tomar(rf"\b(?:entre|de)\s+{NUMERO}\s+(?:y|a|hasta)\s+{NUMERO}(?=\s)", entre)
+        self.tomar(rf"\b(?:(?:mayor|superior)(?:es)?\s+(?:o igual(?:es)?\s+)?(?:a|de|que)|mas\s+(?:de|que)|desde|minimo|a partir de)\s+{NUMERO}(?=\s)", limite("total_minimo"))
+        self.tomar(rf"\b(?:(?:menor|inferior)(?:es)?\s+(?:o igual(?:es)?\s+)?(?:a|de|que)|menos\s+(?:de|que)|hasta|maximo)\s+{NUMERO}(?=\s)", limite("total_maximo"))
+
+    def _simbolo(self, texto: str) -> None:
+        if "s/" in texto:
+            self.poner(moneda="PEN")
+        elif "$" in texto:
+            self.poner(moneda="USD")
+
+    def moneda(self) -> None:
+        vistas = set()
+        self.tomar(r"\b(?:ambas|las dos|cualquier) monedas?\b", lambda m: vistas.update({"USD", "PEN"}))
+        self.tomar(r"\b(?:dolar(?:es)?(?: americanos)?|usd)\b|us\$", lambda m: vistas.add("USD"))
+        self.tomar(r"\b(?:nuevos )?sol(?:es)?\b|\bpen\b|s/\.?", lambda m: vistas.add("PEN"))
+        if vistas:
+            self.poner(moneda=vistas.pop() if len(vistas) == 1 else None)
+
+    def detraccion(self) -> None:
+        self.tomar(r"\bcon (?:y|o) sin detraccion(?:es)?\b", lambda m: self.poner(con_detraccion=None))
+        self.tomar(r"\b(?:sin|no (?:tienen?|llevan?)) detraccion(?:es)?\b", lambda m: self.poner(con_detraccion=False))
+        self.tomar(r"\bdetraccion(?:es)?\b", lambda m: self.poner(con_detraccion=True))
+
+    def agrupar(self) -> None:
+        self.tomar(r"\b(?:agrupad\w+ )?por (?:cada )?(?:proveedor|empresa)(?:es)?\b", lambda m: self.poner(agrupar_por_proveedor=True))
+
+    def pagos(self) -> bool:
+        antes = self.texto
+        self.tomar(
+            r"\b(?:pendientes?(?: de pago| por pagar)?|(?:por|falta[n]?|sin) pagar|(?:no )?pagad[oa]s?|(?:que )?(?:ya )?(?:no )?(?:se )?pag(?:amos|aron|ue|o)"
+            r"|vencid[oa]s?|impag[oa]s?|(?:fecha|estado|estatus) de pago|estatus)\b",
+            lambda m: None,
+        )
+        return self.texto != antes
+
+    def proveedor(self, proveedores: list[dict], vocabulario: set[str]) -> None:
+        self.tomar(r"\b(\d{11})\b", lambda m: self.poner(proveedor=m[1]))
+        if "proveedor" in self.cambios:
+            return
+        palabras: dict[str, set[str]] = {}
+        for p in proveedores:
+            nombres = [plano(n) for n in (p["nombre_corto"], p["razon_legal"]) if n]
+            for nombre in nombres:
+                if f" {nombre} " in re.sub(r"[?!¿¡,;|]", " ", self.texto):
+                    self.tomar(re.escape(nombre), lambda m, r=p["ruc"]: self.poner(proveedor=r))
+                    return
+            for palabra in {w for n in nombres for w in re.findall(r"\w{4,}", n)} - GENERICAS - RELLENO:
+                palabras.setdefault(palabra, set()).add(p["ruc"])
+        hallados = [w for w in re.findall(r"\w+", self.texto) if len(palabras.get(w, ())) == 1 and w not in vocabulario]
+        rucs = {ruc for w in hallados for ruc in palabras[w]}
+        if len(rucs) == 1:
+            self.poner(proveedor=rucs.pop())
+            self.tomar(rf"\b(?:{'|'.join(map(re.escape, hallados))})\b", lambda m: None)
+
+    def concepto(self, conceptos: list[str]) -> None:
+        self.tomar(r"\b(?:concepto|sobre|digan?|contengan?|mencionen?)?\s*[\"“«']([^\"”»']{2,100})[\"”»']", lambda m: self.poner(texto_concepto=m[1].strip()))
+        resto = self.sobrante()
+        if resto and "texto_concepto" not in self.cambios:
+            resto = re.sub(r"^(?:concepto|sobre|relacionad[oa]s con)\s+", "", resto)
+            # También en singular: "reparaciones" encuentra "reparación".
+            for forma in dict.fromkeys((resto, resto.removesuffix("s"), resto.removesuffix("es"))):
+                if len(forma) > 2 and any(re.search(rf"\b{re.escape(forma)}{'' if forma != resto else r'\b'}", plano(c)) for c in conceptos):
+                    self.poner(texto_concepto=forma)
+                    self.texto = ""
+                    break
+
+    def sobrante(self) -> str:
+        """Lo no reconocido, sin el relleno de los extremos."""
+        partes = []
+        for parte in self.texto.split("|"):
+            palabras = re.findall(r"[\w$%&/°.-]*\w[\w$%&/°.-]*", parte)
+            while palabras and palabras[0] in RELLENO:
+                palabras.pop(0)
+            while palabras and palabras[-1].rstrip(".") in RELLENO:
+                palabras.pop()
+            partes.append(" ".join(palabras))
+        return " ".join(p for p in partes if p)
+
+
+def interpretar(texto: str, hoy: date, proveedores: list[dict], conceptos: list[str], anteriores: Filtros | None = None) -> Interpretacion:
+    r = _Lector(texto, hoy)
+    seguimiento = anteriores is not None and SEGUIMIENTO.match(r.texto.strip(" ¿¡")) is not None
+    if seguimiento:
+        r.texto = f" {SEGUIMIENTO.sub('', r.texto.strip(' ¿¡'))} "
+    sobre_pagos = r.pagos()
+    r.numero()
+    r.agrupar()
+    r.proveedor(proveedores, {w for c in conceptos for w in re.findall(r"\w+", plano(c))})
+    r.fechas()
+    r.montos()
+    r.anio_suelto()
+    r.moneda()
+    r.detraccion()
+    r.concepto(conceptos)
+    base = anteriores if seguimiento else Filtros()
+    return Interpretacion(replace(base, **r.cambios), r.cambios, r.sobrante(), AVISO_PAGOS if sobre_pagos else None, seguimiento)

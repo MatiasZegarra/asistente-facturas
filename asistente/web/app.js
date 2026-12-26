@@ -129,21 +129,26 @@ function menus(b) {
       <button class="p">Aplicar</button></div></form></details>
     ${JSON.stringify(f) !== JSON.stringify(VACIO) ? '<button class="a" data-limpiar>Quitar filtros</button>' : ""}</div>`;
 }
+function columnasDe(b) {
+  // Mientras no se elijan a mano, la moneda aparece solo si hay de las dos.
+  return b.columnas ?? RESUMEN.flatMap((k) => (k === "total" && b.datos.totales.length > 1 ? ["moneda", k] : [k]));
+}
 function pintar(b) {
   const { facturas, totales, grupos } = b.datos;
   const agrupado = b.filtros.agrupar_por_proveedor;
+  const columnas = columnasDe(b);
   const sumas = totales.map((t) => `<span>Total <strong>${MONEDA[t.moneda][1]} ${dinero(t.total)}</strong></span><span>Neto <strong>${MONEDA[t.moneda][1]} ${dinero(t.neto)}</strong></span>`).join("");
   let resultado = "";
   if (facturas.length) {
-    const cuerpo = agrupado ? tabla(grupos, Object.keys(GRUPO), GRUPO) : b.columnas.length ? tabla(facturas, b.columnas, COLUMNAS, true) : '<p class="titulo-vacio">Marca al menos una columna.</p>';
-    const columnas = agrupado ? '<button class="o" data-detalle>Ver las facturas</button>' : `<details class="cols"${b.abierto ? " open" : ""}><summary class="o">Columnas en pantalla (${b.columnas.length})</summary><div class="pop">
+    const cuerpo = agrupado ? tabla(grupos, Object.keys(GRUPO), GRUPO) : columnas.length ? tabla(facturas, columnas, COLUMNAS, true) : '<p class="titulo-vacio">Marca al menos una columna.</p>';
+    const opciones = agrupado ? '<button class="o" data-detalle>Ver las facturas</button>' : `<details class="cols"${b.abierto ? " open" : ""}><summary class="o">Columnas en pantalla (${columnas.length})</summary><div class="pop">
       <div class="pre"><button class="a" data-c="todas">Todas</button><button class="a" data-c="resumen">Resumen</button></div>
-      <div class="g">${Object.entries(COLUMNAS).map(([k, t]) => `<label><input type="checkbox" value="${k}"${b.columnas.includes(k) ? " checked" : ""}>${t}</label>`).join("")}</div></div></details>`;
+      <div class="g">${Object.entries(COLUMNAS).map(([k, t]) => `<label><input type="checkbox" value="${k}"${columnas.includes(k) ? " checked" : ""}>${t}</label>`).join("")}</div></div></details>`;
     resultado = `<div class="caja" tabindex="0" role="region" aria-label="Resultado">${cuerpo}</div>
-      <div class="acc"><button class="p" data-excel>Descargar Excel</button>${columnas}<span class="suave" data-msg role="status"></span></div>`;
+      <div class="acc"><button class="p" data-excel>Descargar Excel</button>${opciones}<span class="suave" data-msg role="status"></span></div>`;
   }
   b.el.innerHTML = `${b.aviso ? `<div class="nota">${esc(b.aviso)}</div>` : ""}<h2>${esc(titulo(b))}</h2>
-    <div class="tot">${sumas || "<span>Cambia o quita un filtro para ampliar la búsqueda.</span>"}</div>${menus(b)}${resultado}`;
+    <div class="tot">${sumas || "<span>Cambia o quita un filtro para ampliar la búsqueda.</span>"}</div>${menus(b)}${b.conIA && !b.aviso ? '<p class="ia">Interpretado con la IA local. Comprueba que los filtros sean los que querías.</p>' : ""}${resultado}`;
 }
 async function actualizar(b, foco) {
   const turno = (b.turno = (b.turno ?? 0) + 1);
@@ -168,7 +173,7 @@ async function nuevaBusqueda(texto, filtros) {
   const seccion = document.createElement("section");
   seccion.innerHTML = `<div class="yo">${esc(texto)}</div><div class="re"><p class="suave">Buscando…</p></div>`;
   $("msgs").append(seccion);
-  const b = { el: seccion.querySelector(".re"), pregunta: texto, filtros: { ...VACIO, ...filtros }, columnas: [...RESUMEN], abierto: false, aviso: "" };
+  const b = { el: seccion.querySelector(".re"), pregunta: texto, filtros: { ...VACIO, ...filtros }, columnas: null, abierto: false, aviso: "", conIA: false };
   bloques.push(b);
   escuchar(b);
   reciente(texto, seccion);
@@ -177,8 +182,9 @@ async function nuevaBusqueda(texto, filtros) {
       const r = await json("/api/interpretar", { pregunta: texto, anteriores: ultimo });
       b.filtros = { ...VACIO, ...r.filtros };
       b.aviso = r.aviso ?? "";
-    } catch {
-      b.aviso = "No pude interpretar el texto porque la IA local no está disponible. Elige lo que buscas con los menús.";
+      b.conIA = r.con_ia;
+    } catch (e) {
+      b.aviso = `No pude interpretar el texto. ${e.message} Elige lo que buscas con los menús.`;
     }
   }
   await actualizar(b);
@@ -225,7 +231,8 @@ function escuchar(b) {
     } else if (k) {
       cambiar({ [k]: !v ? null : k === "con_detraccion" ? v === "true" : v }, `[data-k=${k}]`);
     } else if (e.target.type === "checkbox") {
-      b.columnas = Object.keys(COLUMNAS).filter((c) => (c === v ? e.target.checked : b.columnas.includes(c)));
+      const antes = columnasDe(b);
+      b.columnas = Object.keys(COLUMNAS).filter((c) => (c === v ? e.target.checked : antes.includes(c)));
       b.abierto = true;
       pintar(b);
       b.el.querySelector(`[value=${v}]`).focus();
@@ -243,7 +250,7 @@ function escuchar(b) {
     else if (t.matches("[data-limpiar]")) cambiar(VACIO, "[data-k=periodo]");
     else if (t.matches("[data-detalle]")) cambiar({ agrupar_por_proveedor: false }, "[data-excel]");
     else if (t.dataset.c) {
-      b.columnas = t.dataset.c === "todas" ? Object.keys(COLUMNAS) : [...RESUMEN];
+      b.columnas = t.dataset.c === "todas" ? Object.keys(COLUMNAS) : null;
       b.abierto = true;
       pintar(b);
       b.el.querySelector(".cols summary").focus();

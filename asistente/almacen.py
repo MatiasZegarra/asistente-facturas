@@ -158,6 +158,9 @@ class Almacen:
         )
         return [dict(r) for r in filas]
 
+    def conceptos(self) -> list[str]:
+        return [r[0] for r in self._db.execute("SELECT DISTINCT descripcion FROM lineas")]
+
     def poner_nombre_corto(self, ruc: str, nombre: str) -> bool:
         limpio = " ".join(nombre.split()) or None
         return self._db.execute("UPDATE proveedores SET nombre_corto = ? WHERE ruc = ?", (limpio, ruc)).rowcount == 1

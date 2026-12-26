@@ -17,6 +17,7 @@ from .almacen import Almacen, FacturaGuardada
 from .configuracion import Configuracion
 from .consultas import Filtros, Total, buscar
 from .exportador import crear_excel
+from .interprete import Interprete
 from .procesador import archivos_de, procesar
 
 registro = logging.getLogger(__name__)
@@ -48,6 +49,11 @@ class FiltrosEntrada(BaseModel):
 class Busqueda(BaseModel):
     filtros: FiltrosEntrada
     pregunta: Annotated[str, Field(max_length=500)] = ""
+
+
+class Pregunta(BaseModel):
+    pregunta: Annotated[str, Field(min_length=1, max_length=500)]
+    anteriores: FiltrosEntrada | None = None
 
 
 class NombreCorto(BaseModel):
@@ -87,6 +93,7 @@ def _total(t: Total) -> dict:
 def crear_app(config: Configuracion) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     proceso = Proceso()
+    interprete = Interprete(config.modelo)
     candado = threading.Lock()
     config.carpeta_datos.mkdir(parents=True, exist_ok=True)
 
@@ -163,6 +170,14 @@ def crear_app(config: Configuracion) -> FastAPI:
             "facturas": [_factura(f) for f in r.facturas],
             "totales": [_total(t) for t in r.totales], "grupos": [_total(t) for t in r.grupos],
         }
+
+    @app.post("/api/interpretar")
+    def interpretar(p: Pregunta) -> dict:
+        with almacen() as a:
+            proveedores, conceptos = a.proveedores(), a.conceptos()
+        anteriores = p.anteriores.filtros() if p.anteriores else None
+        r = interprete.interpretar(p.pregunta, date.today(), proveedores, conceptos, anteriores)
+        return {"filtros": FiltrosEntrada(**asdict(r.filtros)).model_dump(mode="json"), "aviso": r.aviso, "con_ia": r.con_ia}
 
     @app.post("/api/excel")
     def excel(b: Busqueda) -> Response:

@@ -11,6 +11,7 @@ class Configuracion:
     carpeta_facturas: Path
     carpeta_datos: Path
     puerto: int = 8765
+    modelo: str = "qwen3:4b-instruct"
     demo: bool = False
 
 
@@ -23,7 +24,8 @@ def cargar(ruta: Path = RAIZ / "config.json") -> Configuracion:
         if not isinstance(datos, dict) or set(datos) - permitidos:
             raise ValueError(f"solo se admiten: {', '.join(sorted(permitidos))}")
         return Configuracion(
-            Path(datos["carpeta_facturas"]), Path(datos["carpeta_datos"]), int(datos.get("puerto", 8765))
+            Path(datos["carpeta_facturas"]), Path(datos["carpeta_datos"]), int(datos.get("puerto", 8765)),
+            str(datos.get("modelo", Configuracion.modelo)),
         )
     except (ValueError, KeyError, TypeError) as error:
         raise SystemExit(f"Revisa config.json: {error}") from None

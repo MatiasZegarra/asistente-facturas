@@ -98,3 +98,12 @@ def test_pantalla_sin_recursos_de_internet(cliente):
         assert r.status_code == 200
         assert "https://" not in r.text and "http://" not in r.text.replace("http://www.w3.org/2000/svg", "")
     assert cliente.get("/docs").status_code == 404
+
+
+def test_interpretar_con_reglas(cliente):
+    procesar(cliente)
+    r = cliente.post("/api/interpretar", json={"pregunta": "facturas de noviembre 2026 en dólares"}).json()
+    assert (r["filtros"]["desde"], r["filtros"]["moneda"], r["con_ia"]) == ("2026-11-01", "USD", False)
+    r = cliente.post("/api/interpretar", json={"pregunta": "solo mayores a 1,000", "anteriores": r["filtros"]}).json()
+    assert r["filtros"]["total_minimo"] == "1000" and r["filtros"]["hasta"] == "2026-11-30"
+    assert len(buscar(cliente, **r["filtros"]).json()["facturas"]) == 2
