@@ -4,7 +4,7 @@ import json
 import logging
 import re
 import urllib.request
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
@@ -48,6 +48,7 @@ class Respuesta:
     filtros: Filtros
     aviso: str | None = None
     con_ia: bool = False
+    correcciones: dict = field(default_factory=dict)  # palabra escrita -> palabra entendida
 
 
 class SinIA(Exception):
@@ -149,14 +150,17 @@ class Interprete:
 
     def interpretar(self, texto: str, hoy: date, proveedores: list[dict], conceptos: list[str], anteriores: Filtros | None = None) -> Respuesta:
         r = interpretar(texto, hoy, proveedores, conceptos, anteriores)
+        return replace(self._completar(r, hoy, proveedores, conceptos), correcciones=r.correcciones)
+
+    def _completar(self, r: Interpretacion, hoy: date, proveedores: list[dict], conceptos: list[str]) -> Respuesta:
         if not r.sin_entender:
             return Respuesta(r.filtros, r.aviso)
         rucs = {p["nombre_corto"] or p["razon_legal"]: p["ruc"] for p in proveedores}
         try:
-            datos = self._preguntar(texto, hoy, list(rucs))
+            datos = self._preguntar(r.texto, hoy, list(rucs))
             if datos.get("no_admitida") is True and not r.cambios:
                 return Respuesta(r.filtros, FUERA_DE_TEMA, True)
-            cambios = self._validar(datos, plano(texto), r.sin_entender, rucs, conceptos)
+            cambios = self._validar(datos, plano(r.texto), r.sin_entender, rucs, conceptos)
         except SinIA as error:
             registro.warning("IA no disponible (%s)", error)
             return Respuesta(r.filtros, self._no_entendi(r, "y la IA local no está disponible"))

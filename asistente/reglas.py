@@ -11,6 +11,7 @@ from decimal import Decimal
 
 from .almacen import plano
 from .consultas import Filtros
+from .ortografia import corregir
 
 AVISO_PAGOS = "El estado y la fecha de pago no están en la aplicación, porque se llevan aparte. Te muestro las facturas sin tenerlo en cuenta."
 MESES = {
@@ -31,6 +32,15 @@ RELLENO = set(
     "toda todas todo todos total totales tu un una unas uno unos ver y ya".split()
 )
 GENERICAS = set("servicios servicio empresa comercial compania corporacion grupo peru general generales sociedad anonima cerrada hijos industrias".split())
+# Se corrigen hacia estas palabras; las otras son correctas y no deben «corregirse».
+CLAVE = "factura facturas dolares soles moneda monedas ambas detraccion proveedor proveedores trimestre semestre quincena pasado anterior ultimo mayores menores".split()
+OTRAS = set(
+    "dolar extranjera nacional americanos nuevos primer primera segundo segunda tercer cuarto presente cualquier empresas mayor menor superior superiores "
+    "inferior inferiores igual iguales minimo maximo entre partir superen supere superan pasen pase pasan excedan exceda pendiente pendientes pagada "
+    "pagadas pagado pagados pagar pagamos pagaron falta faltan vencida vencidas estado estatus numero semana semanas solamente unicamente ahora tambien "
+    "ademas agrupado agrupada agrupadas agrupar compara comparar ranking quien quienes contienen contenga sobre relacionado relacionada compramos gastamos "
+    "contratamos cobro cobraron llegaron cuanto entero medio enteros marca marco ultima ultimas ultimos".split()
+)
 SEGUIMIENTO = re.compile(r"^(solo|solamente|unicamente|y|e|ahora|pero|tambien|ademas|de esas|de estas|de esos)\b")
 MES = "(" + "|".join(MESES) + ")"
 ORDINAL = {"primer": 1, "primera": 1, "segundo": 2, "segunda": 2, "tercer": 3, "cuarto": 4}
@@ -47,6 +57,8 @@ class Interpretacion:
     sin_entender: str = ""
     aviso: str | None = None
     seguimiento: bool = False
+    texto: str = ""  # la pregunta, ya sin errores de tecleo
+    correcciones: dict = field(default_factory=dict)
 
 
 def _fin_de_mes(anio: int, mes: int) -> date:
@@ -284,6 +296,10 @@ class _Lector:
 
 
 def interpretar(texto: str, hoy: date, proveedores: list[dict], conceptos: list[str], anteriores: Filtros | None = None) -> Interpretacion:
+    vocabulario = {w for c in conceptos for w in re.findall(r"\w+", plano(c))}
+    nombres = {w for p in proveedores for n in (p["nombre_corto"], p["razon_legal"]) if n for w in re.findall(r"\w+", plano(n))}
+    correctas = {w: w for w in (*CLAVE, *vocabulario, *nombres) if len(w) >= 5 and w.isalpha()} | {m: i for m, i in MESES.items() if len(m) >= 5}
+    texto, correcciones = corregir(texto, correctas, RELLENO | OTRAS | CIFRAS.keys())
     r = _Lector(texto, hoy)
     seguimiento = anteriores is not None and SEGUIMIENTO.match(r.texto.strip(" ¿¡")) is not None
     if seguimiento:
@@ -291,7 +307,7 @@ def interpretar(texto: str, hoy: date, proveedores: list[dict], conceptos: list[
     sobre_pagos = r.pagos()
     r.numero()
     r.agrupar()
-    r.proveedor(proveedores, {w for c in conceptos for w in re.findall(r"\w+", plano(c))})
+    r.proveedor(proveedores, vocabulario)
     r.fechas()
     r.montos()
     r.anio_suelto()
@@ -299,4 +315,4 @@ def interpretar(texto: str, hoy: date, proveedores: list[dict], conceptos: list[
     r.detraccion()
     r.concepto(conceptos)
     base = anteriores if seguimiento else Filtros()
-    return Interpretacion(replace(base, **r.cambios), r.cambios, r.sobrante(), AVISO_PAGOS if sobre_pagos else None, seguimiento)
+    return Interpretacion(replace(base, **r.cambios), r.cambios, r.sobrante(), AVISO_PAGOS if sobre_pagos else None, seguimiento, texto, correcciones)

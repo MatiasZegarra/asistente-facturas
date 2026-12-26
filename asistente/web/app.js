@@ -148,7 +148,7 @@ function pintar(b) {
       <div class="acc"><button class="p" data-excel>Descargar Excel</button>${opciones}<span class="suave" data-msg role="status"></span></div>`;
   }
   b.el.innerHTML = `${b.aviso ? `<div class="nota">${esc(b.aviso)}</div>` : ""}<h2>${esc(titulo(b))}</h2>
-    <div class="tot">${sumas || "<span>Cambia o quita un filtro para ampliar la búsqueda.</span>"}</div>${menus(b)}${b.conIA && !b.aviso ? '<p class="ia">Interpretado con la IA local. Comprueba que los filtros sean los que querías.</p>' : ""}${resultado}`;
+    <div class="tot">${sumas || "<span>Cambia o quita un filtro para ampliar la búsqueda.</span>"}</div>${menus(b)}${Object.entries(b.correcciones).map(([de, a]) => `<p class="ia">Leí “${esc(de)}” como <strong>${esc(a)}</strong>.</p>`).join("")}${b.conIA && !b.aviso ? '<p class="ia">Interpretado con la IA local. Comprueba que los filtros sean los que querías.</p>' : ""}${resultado}`;
 }
 async function actualizar(b, foco) {
   const turno = (b.turno = (b.turno ?? 0) + 1);
@@ -173,7 +173,7 @@ async function nuevaBusqueda(texto, filtros) {
   const seccion = document.createElement("section");
   seccion.innerHTML = `<div class="yo">${esc(texto)}</div><div class="re"><p class="suave">Buscando…</p></div>`;
   $("msgs").append(seccion);
-  const b = { el: seccion.querySelector(".re"), pregunta: texto, filtros: { ...VACIO, ...filtros }, columnas: null, abierto: false, aviso: "", conIA: false };
+  const b = { el: seccion.querySelector(".re"), pregunta: texto, filtros: { ...VACIO, ...filtros }, columnas: null, abierto: false, aviso: "", conIA: false, correcciones: {} };
   bloques.push(b);
   escuchar(b);
   reciente(texto, seccion);
@@ -183,6 +183,7 @@ async function nuevaBusqueda(texto, filtros) {
       b.filtros = { ...VACIO, ...r.filtros };
       b.aviso = r.aviso ?? "";
       b.conIA = r.con_ia;
+      b.correcciones = r.correcciones;
     } catch (e) {
       b.aviso = `No pude interpretar el texto. ${e.message} Elige lo que buscas con los menús.`;
     }

@@ -1,6 +1,6 @@
 """Mide cuántas preguntas se interpretan bien y cuánto tardan.
 
-Uso: python -m evaluacion [modelo] [--nuevas]
+Uso: python -m evaluacion [modelo] [--nuevas | --errores]
 
 PREGUNTAS sirvió para ajustar las reglas y las instrucciones. NUEVAS se escribió antes de esos
 ajustes y no se usó para hacerlos: su resultado se parece más al uso real.
@@ -85,6 +85,22 @@ NUEVAS = [
     ("cuál es la capital de Francia", None),
 ]
 
+# Errores de tecleo. También se escribieron antes de probar el corrector.
+ERRORES = [
+    ("facturas de octuvre", dict(desde=date(2026, 10, 1), hasta=date(2026, 10, 31))),
+    ("facturas de novienbre en dolres", dict(**NOV, moneda="USD")),
+    ("facturas de limpiesa", dict(texto_concepto="limpieza")),
+    ("facturas de setimbre", entre("2026-09-01", "2026-09-30")),
+    ("facturas de papelria sur", dict(proveedor=RUC["papelera"])),
+    ("facturas con detracion", dict(con_detraccion=True)),
+    ("total por provedor en soless", dict(moneda="PEN", agrupar_por_proveedor=True)),
+    ("facturas de nobiembre mallores a 1000", dict(**NOV, total_minimo=Decimal(1000))),
+    ("faturas de andnia redes", dict(proveedor=RUC["redes"])),
+    ("factuas de interent", dict(texto_concepto="internet")),
+    ("facturas del mes pasdo", NOV),
+    ("facturas de dicimbre sin detracsion", dict(**entre("2026-12-01", "2026-12-31"), con_detraccion=False)),
+]
+
 
 def correcta(esperado, r) -> bool:
     if esperado is None:
@@ -100,8 +116,8 @@ def correcta(esperado, r) -> bool:
 
 
 def main() -> None:
-    argumentos = [a for a in sys.argv[1:] if a != "--nuevas"]
-    preguntas = NUEVAS if "--nuevas" in sys.argv else PREGUNTAS
+    argumentos = [a for a in sys.argv[1:] if not a.startswith("--")]
+    preguntas = NUEVAS if "--nuevas" in sys.argv else ERRORES if "--errores" in sys.argv else PREGUNTAS
     modelo = argumentos[0] if argumentos else Configuracion.modelo
     ia = Interprete(modelo)
     bien, tiempos = 0, []

@@ -193,7 +193,7 @@ def crear_app(config: Configuracion) -> FastAPI:
             proveedores, conceptos = a.proveedores(), a.conceptos()
         anteriores = p.anteriores.filtros() if p.anteriores else None
         r = interprete.interpretar(p.pregunta, date.today(), proveedores, conceptos, anteriores)
-        return {"filtros": FiltrosEntrada(**asdict(r.filtros)).model_dump(mode="json"), "aviso": r.aviso, "con_ia": r.con_ia}
+        return {"filtros": FiltrosEntrada(**asdict(r.filtros)).model_dump(mode="json"), "aviso": r.aviso, "con_ia": r.con_ia, "correcciones": r.correcciones}
 
     @app.post("/api/excel")
     def excel(b: Busqueda) -> Response:

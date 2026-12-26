@@ -125,3 +125,30 @@ def test_una_busqueda_nueva_no_hereda():
 @pytest.mark.parametrize("texto", ["", "   ", "31/02/2026", "del 40 al 50 de noviembre", "((((", "$$$", "a" * 500, "entre 9 y"])
 def test_nunca_falla(texto):
     leer(texto)
+
+
+@pytest.mark.parametrize(
+    "texto, esperado, corregida",
+    [
+        ("facturas de octuvre", mes(2026, 10, 31), "octubre"),
+        ("facturas de novienbre", NOV, "noviembre"),
+        ("facturas de setpiembre", mes(2026, 9, 30), None),
+        ("facturas en dolraes", dict(moneda="USD"), "dolares"),
+        ("facturas de limpiesa", dict(texto_concepto="limpieza"), "limpieza"),
+        ("factuas de limpieza", dict(texto_concepto="limpieza"), "facturas"),
+        ("las de andnia redes", dict(proveedor="20000000001"), "andina"),
+    ],
+)
+def test_corrige_errores_de_tecleo(texto, esperado, corregida):
+    r = leer(texto)
+    assert r.filtros == Filtros(**esperado) and r.sin_entender == "" and len(r.correcciones) == 1
+    assert corregida is None or list(r.correcciones.values()) == [corregida]
+
+
+@pytest.mark.parametrize(
+    "texto",
+    ["facturas de jumio", "gastos de marketing", "la última semana", 'concepto "limpiesa"', "la factura F001-0305",
+     "reparaciones", "comprobantes emitidos", "facturas de agua", "compras de mayo", "facturas de vigilancia"],
+)
+def test_no_corrige_lo_dudoso_ni_lo_correcto(texto):
+    assert leer(texto).correcciones == {}
