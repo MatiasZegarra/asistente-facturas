@@ -1,4 +1,5 @@
 """Convierte una pregunta en filtros: primero con reglas y, si no bastan, con un modelo local de Ollama."""
+import difflib
 import json
 import logging
 import re
@@ -10,7 +11,7 @@ from decimal import Decimal, InvalidOperation
 from .almacen import plano
 from .consultas import Filtros
 from .modelo import MONEDAS
-from .reglas import Interpretacion, interpretar
+from .reglas import GENERICAS, RELLENO, Interpretacion, forma_en, interpretar
 
 registro = logging.getLogger(__name__)
 OLLAMA = "http://127.0.0.1:11434"
@@ -18,23 +19,28 @@ ESPERA = 90  # segundos; la primera pregunta incluye cargar el modelo
 FUERA_DE_TEMA = "Solo puedo buscar facturas: por fecha, moneda, proveedor, número, monto, detracción o concepto."
 CANTIDADES = re.compile(r"\d|\b(?:cien|cientos?|quinientos|mil|miles|millon(?:es)?)\b")
 
+AGRUPA = re.compile(r"\b(?:provee|empresa|quien|cada|compar|ranking)")
+# Hablan de comprar o facturar, no de lo comprado.
+VERBOS = re.compile(r"(?:compr|gast|contrat|factur|cobr|pag|emit|provee|empres)")
+
 INSTRUCCIONES = """Conviertes una pregunta sobre facturas de compra en filtros de búsqueda. Respondes solo con JSON.
 Hoy es {hoy}. Proveedores: {proveedores}.
 
-Campos (usa null si la pregunta no lo menciona; nunca supongas):
-- desde, hasta: fechas de emisión AAAA-MM-DD, ambas incluidas.
-- moneda: USD o PEN. Si pide las dos, null.
+Escribe solo los campos que la pregunta menciona y omite los demás; nunca supongas. Campos:
+- desde, hasta: fechas de emisión AAAA-MM-DD, ambas incluidas. Si solo hay un límite, escribe solo ese.
+- moneda: USD o PEN. Si pide las dos, omítelo.
 - proveedor: solo si nombra a un proveedor de la lista, aunque lo escriba con errores.
 - con_detraccion: true si las pide con detracción, false si las pide sin ella.
-- total_minimo, total_maximo: límites del importe total.
-- texto_concepto: qué se compró o contrató, con las mismas palabras de la pregunta y en singular. Una o dos palabras.
+- total_minimo: "más de", "que superen". total_maximo: "menos de", "que no lleguen a".
+- texto_concepto: qué se compró o contrató, con las mismas palabras de la pregunta y en singular. Una o dos palabras. Nunca "facturas", "compras" ni el proveedor.
 - agrupar_por_proveedor: true si quiere totales o comparar por proveedor.
 - no_admitida: true si no trata de buscar facturas.
 
 Ejemplos:
-"lo que gastamos en pintura durante la primera mitad de 2025" -> desde 2025-01-01, hasta 2025-06-30, texto_concepto "pintura"
-"a quién le compramos más" -> agrupar_por_proveedor true
-"cuéntame un chiste" -> no_admitida true"""
+"lo que gastamos en pintura durante la primera mitad de 2025" -> {{"desde":"2025-01-01","hasta":"2025-06-30","texto_concepto":"pintura"}}
+"a quién le compramos más" -> {{"agrupar_por_proveedor":true}}
+"facturas que pasen de 800 dólares" -> {{"moneda":"USD","total_minimo":800}}
+"cuéntame un chiste" -> {{"no_admitida":true}}"""
 
 
 @dataclass
@@ -53,17 +59,17 @@ class RespuestaInvalida(Exception):
 
 
 def _esquema(nombres: list[str]) -> dict:
-    o_nulo = lambda tipo: {"anyOf": [tipo, {"type": "null"}]}
-    fecha = o_nulo({"type": "string", "pattern": r"^20[0-9]{2}-[0-9]{2}-[0-9]{2}$"})
+    # Nada es obligatorio: así el modelo escribe menos y no rellena campos por cumplir.
+    fecha = {"type": "string", "pattern": r"^20[0-9]{2}-[0-9]{2}-[0-9]{2}$"}
     campos = {
-        "desde": fecha, "hasta": fecha, "moneda": o_nulo({"type": "string", "enum": list(MONEDAS)}),
-        "proveedor": o_nulo({"type": "string", "enum": nombres}) if nombres else {"type": "null"},
-        "con_detraccion": o_nulo({"type": "boolean"}),
-        "total_minimo": o_nulo({"type": "number"}), "total_maximo": o_nulo({"type": "number"}),
-        "texto_concepto": o_nulo({"type": "string"}),
+        "desde": fecha, "hasta": fecha, "moneda": {"type": "string", "enum": list(MONEDAS)},
+        **({"proveedor": {"type": "string", "enum": nombres}} if nombres else {}),
+        "con_detraccion": {"type": "boolean"},
+        "total_minimo": {"type": "number"}, "total_maximo": {"type": "number"},
+        "texto_concepto": {"type": "string"},
         "agrupar_por_proveedor": {"type": "boolean"}, "no_admitida": {"type": "boolean"},
     }
-    return {"type": "object", "properties": campos, "required": list(campos)}
+    return {"type": "object", "properties": campos, "additionalProperties": False}
 
 
 class Interprete:
@@ -101,7 +107,7 @@ class Interprete:
         return datos
 
     @staticmethod
-    def _validar(datos: dict, texto: str, rucs: dict[str, str]) -> dict:
+    def _validar(datos: dict, texto: str, resto: str, rucs: dict[str, str], conceptos: list[str]) -> dict:
         """Solo pasa lo que tiene la forma correcta y se apoya en lo que escribió la persona."""
         cambios: dict = {}
         try:
@@ -124,11 +130,20 @@ class Interprete:
                     cambios[clave] = valor
         except (ValueError, TypeError, KeyError, InvalidOperation) as error:
             raise RespuestaInvalida(str(error)) from None
-        concepto = plano(str(datos.get("texto_concepto") or "")).strip()
-        # Compara el comienzo de cada palabra, para admitir singular y plural.
-        if len(concepto) > 2 and all(w[:5] in texto for w in concepto.split()):
-            cambios["texto_concepto"] = concepto
-        if datos.get("agrupar_por_proveedor") is True:
+        if cambios.get("total_minimo", 0) > cambios.get("total_maximo", Decimal("Infinity")):
+            del cambios["total_minimo"], cambios["total_maximo"]
+        proveedor = plano(str(datos.get("proveedor") or "")).split()
+        palabras = plano(str(datos.get("texto_concepto") or "")).split()
+        sobra = lambda w: w in RELLENO or w in GENERICAS or VERBOS.match(w) or difflib.get_close_matches(w, proveedor, 1, 0.8)
+        while palabras and sobra(palabras[0]):
+            palabras.pop(0)
+        while palabras and sobra(palabras[-1]):
+            palabras.pop()
+        concepto = " ".join(palabras)
+        # Debe salir de lo que las reglas no entendieron. Compara el comienzo, para admitir singular y plural.
+        if len(concepto) > 2 and all(w[:5] in resto for w in palabras):
+            cambios["texto_concepto"] = forma_en(concepto, conceptos) or concepto
+        if datos.get("agrupar_por_proveedor") is True and AGRUPA.search(texto):
             cambios["agrupar_por_proveedor"] = True
         return cambios
 
@@ -141,7 +156,7 @@ class Interprete:
             datos = self._preguntar(texto, hoy, list(rucs))
             if datos.get("no_admitida") is True and not r.cambios:
                 return Respuesta(r.filtros, FUERA_DE_TEMA, True)
-            cambios = self._validar(datos, plano(texto), rucs)
+            cambios = self._validar(datos, plano(texto), r.sin_entender, rucs, conceptos)
         except SinIA as error:
             registro.warning("IA no disponible (%s)", error)
             return Respuesta(r.filtros, self._no_entendi(r, "y la IA local no está disponible"))

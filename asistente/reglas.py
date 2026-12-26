@@ -22,8 +22,8 @@ MESES = {
 }
 # Palabras de relleno, que no cambian la búsqueda.
 RELLENO = set(
-    "a al algo algun alguna algunas aparecen aqui busca buscame buscar cada compra compras comprobante comprobantes con cual cuales "
-    "cuando cuanta cuantas cuanto cuantos cuyo da dame de del descarga descargar deme desde donde e el ella ellas ellos emitida emitidas emitio "
+    "a afecta afectas afecto afectos al algo algun alguna algunas aparecen aqui busca buscame buscar cada compra compras comprobante comprobantes con cual cuales "
+    "cuando cuanta cuantas cuanto cuantos cuyo da dame de del descarga descargar deme desde donde e el ella ellas ellos emitida emitidas emitido emitidos emitio "
     "en encuentra es esa esas ese eso esos esta estan este esto excel facturado facturaron facturacion facturo factura facturas favor fecha "
     "fechas fue fueron gasto gastamos gaste han hasta hay he hemos importe la las lista listado listame lo los me mes meses mi mis monto montos "
     "muestra muestrame mostrar necesito neto nos o obtener para pasame por porfavor proveedor proveedores puedes que quiero quisiera "
@@ -33,8 +33,10 @@ RELLENO = set(
 GENERICAS = set("servicios servicio empresa comercial compania corporacion grupo peru general generales sociedad anonima cerrada hijos industrias".split())
 SEGUIMIENTO = re.compile(r"^(solo|solamente|unicamente|y|e|ahora|pero|tambien|ademas|de esas|de estas|de esos)\b")
 MES = "(" + "|".join(MESES) + ")"
+ORDINAL = {"primer": 1, "primera": 1, "segundo": 2, "segunda": 2, "tercer": 3, "cuarto": 4}
+CIFRAS = {"dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10, "quince": 15, "veinte": 20, "treinta": 30, "cincuenta": 50, "cien": 100}
 ANIO = r"(?:\s+(?:del?\s+)?(20\d\d))?"
-NUMERO = r"((?:us\$|s/\.?|\$)?\s*\d[\d,.]*(?:\s*mil\b)?)"
+NUMERO = r"(?:los\s+|las\s+)?((?:us\$|s/\.?|\$)?\s*\d[\d,.]*(?:\s*mil\b)?)"
 FECHA = r"(\d{1,2})[/-](\d{1,2})[/-](\d{4})"
 
 
@@ -61,6 +63,15 @@ def _monto(texto: str) -> Decimal | None:
     if not re.fullmatch(r"\d{1,10}(\.\d{1,2})?", limpio):
         return None
     return Decimal(limpio) * (1000 if mil else 1)
+
+
+def forma_en(texto: str, conceptos: list[str]) -> str | None:
+    """El texto, o su singular, si aparece en algún concepto."""
+    for forma in dict.fromkeys((texto, texto.removesuffix("s"), texto.removesuffix("es"))):
+        final = r"\b" if forma == texto else ""
+        if len(forma) > 2 and any(re.search(rf"\b{re.escape(forma)}{final}", plano(c)) for c in conceptos):
+            return forma
+    return None
 
 
 class _Lector:
@@ -102,13 +113,30 @@ class _Lector:
         self.poner(desde=min(fechas), hasta=max(fechas))
 
     def _un_limite(self, clave: str, m) -> bool | None:
+        return self._un_dia(clave, *m.groups())
+
+    def _un_dia(self, clave: str, dia, mes, anio) -> bool | None:
         try:
-            self.poner(**{clave: date(int(m[3]), int(m[2]), int(m[1]))})
+            self.poner(**{clave: date(int(anio), int(mes), int(dia))})
         except ValueError:
             return False
 
     def _mes_unico(self, m) -> None:
         self._meses(m[1], m[2], m[1], m[2])
+
+    def _quincena(self, m) -> None:
+        mes = MESES[m[2]]
+        anio = self._anio(mes, m[3])
+        if m[1] == "primera":
+            self.poner(desde=date(anio, mes, 1), hasta=date(anio, mes, 15))
+        else:
+            self.poner(desde=date(anio, mes, 16), hasta=_fin_de_mes(anio, mes))
+
+    def _parte(self, cual: int, meses: int, anio: str | None) -> None:
+        """Semestre o trimestre número `cual` del año."""
+        fin = cual * meses
+        a = self._anio(fin - meses + 1, anio)
+        self.poner(desde=date(a, fin - meses + 1, 1), hasta=_fin_de_mes(a, fin))
 
     def fechas(self) -> None:
         h = self.hoy
@@ -123,10 +151,17 @@ class _Lector:
         self.tomar(rf"\bhasta\s+(?:el\s+)?{FECHA}", lambda m: self._un_limite("hasta", m))
         self.tomar(FECHA, lambda m: self._dias(m.groups()))
         self.tomar(rf"\b(\d{{1,2}})\s+(?:al?|y)\s+(?:el\s+)?(\d{{1,2}})\s+de\s+{MES}\b{ANIO}", lambda m: self._dias(dia_mes(m[1], m[3], m[4]), dia_mes(m[2], m[3], m[4])))
+        for inicio, clave in ((r"(?:desde|a partir)\s+(?:del?\s+)?", "desde"), (r"hasta\s+", "hasta")):
+            self.tomar(rf"\b{inicio}(?:el\s+)?(\d{{1,2}})\s+de\s+{MES}\b{ANIO}", lambda m, c=clave: self._un_dia(c, *dia_mes(m[1], m[2], m[3])))
         self.tomar(rf"\b(\d{{1,2}})\s+de\s+{MES}\b{ANIO}", lambda m: self._dias(dia_mes(m[1], m[2], m[3])))
         self.tomar(rf"\b{MES}{ANIO}\s+(?:a|al|hasta)\s+{MES}\b{ANIO}", lambda m: self._meses(*m.groups()))
         self.tomar(rf"\bentre\s+{MES}{ANIO}\s+y\s+{MES}\b{ANIO}", lambda m: self._meses(*m.groups()))
         self.tomar(rf"\b{MES}{ANIO}\s+y\s+{MES}\b{ANIO}", self._seguidos)
+        self.tomar(rf"\b(primera|segunda) quincena\s+(?:del?\s+)?{MES}\b{ANIO}", self._quincena)
+        self.tomar(rf"\b(?:desde|a partir de)\s+{MES}\b{ANIO}", lambda m: self.poner(desde=date(self._anio(MESES[m[1]], m[2]), MESES[m[1]], 1)))
+        self.tomar(rf"\bhasta\s+{MES}\b{ANIO}", lambda m: self.poner(hasta=_fin_de_mes(self._anio(MESES[m[1]], m[2]), MESES[m[1]])))
+        self.tomar(rf"\b(primer|segundo) semestre\b{ANIO}", lambda m: self._parte(ORDINAL[m[1]], 6, m[2]))
+        self.tomar(rf"\b(primer|segundo|tercer|cuarto) trimestre\b{ANIO}", lambda m: self._parte(ORDINAL[m[1]], 3, m[2]))
         if not self.sueltos:
             self.tomar(rf"\b{MES}\b{ANIO}", self._mes_unico)
         self.tomar(r"\b(?:este|presente) mes\b", lambda m: self.poner(desde=h.replace(day=1), hasta=_fin_de_mes(h.year, h.month)))
@@ -148,6 +183,9 @@ class _Lector:
         self.tomar(r"\b(?:factura|numero|nro\.?|n°)\s+(?:(?:numero|nro\.?|n°)\s*)?(?!20\d\d\b)(\d{1,8})\b", lambda m: self.poner(numero=m[1]))
 
     def montos(self) -> None:
+        self.texto = re.sub(rf"\b({'|'.join(CIFRAS)}) mil\b", lambda m: f"{CIFRAS[m[1]]} mil", self.texto)
+        self.texto = re.sub(r"(?<!\d )(?<!\d)\bmil\b", "1 mil", self.texto)
+
         def limite(clave: str, grupo: int = 1):
             def accion(m):
                 valor = _monto(m[grupo])
@@ -165,7 +203,9 @@ class _Lector:
             self._simbolo(m[0])
 
         self.tomar(rf"\b(?:entre|de)\s+{NUMERO}\s+(?:y|a|hasta)\s+{NUMERO}(?=\s)", entre)
-        self.tomar(rf"\b(?:(?:mayor|superior)(?:es)?\s+(?:o igual(?:es)?\s+)?(?:a|de|que)|mas\s+(?:de|que)|desde|minimo|a partir de)\s+{NUMERO}(?=\s)", limite("total_minimo"))
+        self.tomar(rf"\bno\s+(?:mas\s+de|(?:super|pas|exced)[ea]n?(?:\s+de)?)\s+{NUMERO}(?=\s)", limite("total_maximo"))
+        self.tomar(rf"\bno\s+menos\s+de\s+{NUMERO}(?=\s)", limite("total_minimo"))
+        self.tomar(rf"\b(?:(?:mayor|superior)(?:es)?\s+(?:o igual(?:es)?\s+)?(?:a|de|que)|mas\s+(?:de|que)|(?:que\s+)?(?:super|pas|exced)[ea]n?(?:\s+de)?|desde|minimo|a partir de)\s+{NUMERO}(?=\s)", limite("total_minimo"))
         self.tomar(rf"\b(?:(?:menor|inferior)(?:es)?\s+(?:o igual(?:es)?\s+)?(?:a|de|que)|menos\s+(?:de|que)|hasta|maximo)\s+{NUMERO}(?=\s)", limite("total_maximo"))
 
     def _simbolo(self, texto: str) -> None:
@@ -177,6 +217,8 @@ class _Lector:
     def moneda(self) -> None:
         vistas = set()
         self.tomar(r"\b(?:ambas|las dos|cualquier) monedas?\b", lambda m: vistas.update({"USD", "PEN"}))
+        self.tomar(r"\bmoneda extranjera\b", lambda m: vistas.add("USD"))
+        self.tomar(r"\bmoneda nacional\b", lambda m: vistas.add("PEN"))
         self.tomar(r"\b(?:dolar(?:es)?(?: americanos)?|usd)\b|us\$", lambda m: vistas.add("USD"))
         self.tomar(r"\b(?:nuevos )?sol(?:es)?\b|\bpen\b|s/\.?", lambda m: vistas.add("PEN"))
         if vistas:
@@ -224,11 +266,9 @@ class _Lector:
         if resto and "texto_concepto" not in self.cambios:
             resto = re.sub(r"^(?:concepto|sobre|relacionad[oa]s con)\s+", "", resto)
             # También en singular: "reparaciones" encuentra "reparación".
-            for forma in dict.fromkeys((resto, resto.removesuffix("s"), resto.removesuffix("es"))):
-                if len(forma) > 2 and any(re.search(rf"\b{re.escape(forma)}{'' if forma != resto else r'\b'}", plano(c)) for c in conceptos):
-                    self.poner(texto_concepto=forma)
-                    self.texto = ""
-                    break
+            if forma := forma_en(resto, conceptos):
+                self.poner(texto_concepto=forma)
+                self.texto = ""
 
     def sobrante(self) -> str:
         """Lo no reconocido, sin el relleno de los extremos."""

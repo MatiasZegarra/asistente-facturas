@@ -1,6 +1,9 @@
 """Mide cuántas preguntas se interpretan bien y cuánto tardan.
 
-Uso: python -m evaluacion [modelo]
+Uso: python -m evaluacion [modelo] [--nuevas]
+
+PREGUNTAS sirvió para ajustar las reglas y las instrucciones. NUEVAS se escribió antes de esos
+ajustes y no se usó para hacerlos: su resultado se parece más al uso real.
 """
 import sys
 import time
@@ -59,6 +62,29 @@ PREGUNTAS = [
     ("qué clima hará mañana en Lima", None),
 ]
 
+NUEVAS = [
+    ("pásame lo de octubre en soles", dict(**entre("2026-10-01", "2026-10-31"), moneda="PEN")),
+    ("facturas emitidas hasta el 15 de noviembre", dict(hasta=date(2026, 11, 15))),
+    ("lo que nos cobró Norte Limpieza en el segundo semestre", dict(**entre("2026-07-01", "2026-12-31"), proveedor=RUC["limpieza"])),
+    ("qué facturas llegaron la última semana de noviembre", entre("2026-11-24", "2026-11-30")),
+    ("facturas de andnia redes", dict(proveedor=RUC["redes"])),
+    ("compras chicas, de no más de 300 soles", dict(total_maximo=Decimal(300), moneda="PEN")),
+    ("facturas que no lleguen a mil dólares", dict(total_maximo=Decimal(1000), moneda="USD")),
+    ("cuáles están afectas a detracción", dict(con_detraccion=True)),
+    ("facturas en billetes verdes", dict(moneda="USD")),
+    ("ranking de proveedores de este año", dict(**ANIO, agrupar_por_proveedor=True)),
+    ("quién nos facturó más en noviembre", dict(**NOV, agrupar_por_proveedor=True)),
+    ("alquileres de equipos", dict(texto_concepto="alquiler")),
+    ("todo lo que tenga que ver con luminarias", dict(texto_concepto="luminaria")),
+    ("gastos en internet del mes pasado", dict(**NOV, texto_concepto="internet")),
+    ("facturas de noviembre que pasen los 2 mil soles", dict(**NOV, total_minimo=Decimal(2000), moneda="PEN")),
+    ("facturas del primer trimestre de 2026", entre("2026-01-01", "2026-03-31")),
+    ("lo de Luz Clara sin detracción", dict(proveedor=RUC["luz"], con_detraccion=False)),
+    ("cuánto gastamos en total en dólares", dict(moneda="USD")),
+    ("escríbeme un correo para mi jefe", None),
+    ("cuál es la capital de Francia", None),
+]
+
 
 def correcta(esperado, r) -> bool:
     if esperado is None:
@@ -74,10 +100,12 @@ def correcta(esperado, r) -> bool:
 
 
 def main() -> None:
-    modelo = sys.argv[1] if len(sys.argv) > 1 else Configuracion.modelo
+    argumentos = [a for a in sys.argv[1:] if a != "--nuevas"]
+    preguntas = NUEVAS if "--nuevas" in sys.argv else PREGUNTAS
+    modelo = argumentos[0] if argumentos else Configuracion.modelo
     ia = Interprete(modelo)
     bien, tiempos = 0, []
-    for texto, esperado in PREGUNTAS:
+    for texto, esperado in preguntas:
         inicio = time.perf_counter()
         r = ia.interpretar(texto, HOY, PROVEEDORES, CONCEPTOS)
         segundos = time.perf_counter() - inicio
@@ -88,7 +116,7 @@ def main() -> None:
         print(f"{'bien' if ok else 'MAL '} {'IA    ' if r.con_ia else 'reglas'} {segundos:5.1f} s  {texto}")
         if not ok:
             print("       esperaba", esperado, "\n       obtuve  ", {k: v for k, v in vars(r.filtros).items() if v not in (None, False)}, "|", r.aviso)
-    print(f"\n{modelo}: {bien} de {len(PREGUNTAS)} correctas")
+    print(f"\n{modelo}: {bien} de {len(preguntas)} correctas")
     if tiempos:
         print(f"IA usada en {len(tiempos)} preguntas: mediana {sorted(tiempos)[len(tiempos) // 2]:.1f} s, máximo {max(tiempos):.1f} s")
 

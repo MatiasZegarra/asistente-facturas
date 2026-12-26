@@ -100,3 +100,13 @@ def test_no_envia_montos_ni_conceptos(ollama):
 def test_rechaza_modelos_en_la_nube(modelo):
     with pytest.raises(ValueError, match="nube"):
         Interprete(modelo)
+
+
+def test_quita_lo_que_la_ia_rellena_de_mas(ollama):
+    ollama.respuesta = {"proveedor": "Andina Redes", "texto_concepto": "andnia", "agrupar_por_proveedor": True}
+    assert leer(ollama, "facturas de andnia").filtros == Filtros(proveedor="20000000001")
+
+
+def test_descarta_limites_contradictorios(ollama):
+    ollama.respuesta = {"total_minimo": 900, "total_maximo": 100, "moneda": "USD"}
+    assert leer(ollama, "cosas alrededor de 900 verdes").filtros == Filtros(moneda="USD")
