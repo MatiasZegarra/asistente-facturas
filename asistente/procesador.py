@@ -6,12 +6,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .almacen import Almacen, Archivo
+from .lector_pdf import diferencia, leer_pdf, leer_texto, referencias
 from .lector_xml import leer_xml
-from .modelo import DocumentoInvalido
+from .modelo import DocumentoInvalido, Factura
 from .validacion import motivo_revision
 
 registro = logging.getLogger(__name__)
-TIPOS = {".xml"}
+TIPOS = (".xml", ".pdf")  # en este orden: cada PDF se une a un XML ya leído
 Progreso = Callable[[int, int, str], None]
 
 
@@ -40,39 +41,83 @@ def _huella(ruta: Path) -> str:
     return hashlib.sha256(datos).hexdigest() if datos is not None else ""
 
 
-def _leer(ruta: Path):
+def _leer(ruta: Path) -> bytes:
     datos = _contenido(ruta)
     if datos is None:
         raise DocumentoInvalido("No se pudo abrir el archivo. Ciérralo en otros programas y vuelve a procesar.")
-    factura = leer_xml(datos)
-    if motivo := motivo_revision(factura):
-        raise DocumentoInvalido(motivo)
-    return factura
+    return datos
 
 
-def _procesar_uno(ruta: Path, relativa: str, huella: str, almacen: Almacen, presentes) -> bool:
-    """Devuelve True si agregó una factura."""
-    tipo = ruta.suffix[1:].upper()
-    try:
-        factura = _leer(ruta)
-        previa = almacen.buscar_clave(factura)
+@dataclass
+class _Lote:
+    almacen: Almacen
+    presentes: dict
+    # Facturas y nombres de los XML que quedaron para revisar: su PDF no debe entrar en su lugar.
+    rechazadas: set = field(default_factory=set)
+
+    def xml(self, ruta: Path, relativa: str, huella: str) -> bool:
+        datos = _leer(ruta)
+        try:
+            factura = leer_xml(datos)
+        except DocumentoInvalido:
+            self.rechazadas.add(ruta.stem.casefold())
+            raise
+        previa = self.almacen.buscar_clave(factura)
+        solo_pdf = previa is not None and previa.origen == "PDF"
+        if motivo := motivo_revision(factura):
+            self.rechazadas.add((factura.ruc, factura.clave))
+            if solo_pdf:
+                with self.almacen.transaccion():
+                    self.almacen.liberar_factura(previa.id)
+            raise DocumentoInvalido(motivo)
+        if not solo_pdf:
+            return self._guardar(factura, previa, relativa, huella)
+        with self.almacen.transaccion():  # llegó el XML: reemplaza lo leído del PDF
+            self.almacen.liberar_factura(previa.id)
+            factura_id = self.almacen.guardar_factura(factura, relativa)
+            self.almacen.guardar_archivo(Archivo(relativa, huella, "XML", "leido", None, factura_id))
+        return False
+
+    def pdf(self, ruta: Path, relativa: str, huella: str) -> bool:
+        texto = leer_texto(_leer(ruta))
+        factura = leer_pdf(texto)
+        posibles = [(factura.ruc, factura.clave)] if factura else referencias(texto)
+        previas = [p for r in posibles if (p := self.almacen.buscar_referencia(*r))]
+        if previas and previas[0].origen == "XML":
+            nota = diferencia(previas[0], factura, texto)
+            self.almacen.guardar_archivo(Archivo(relativa, huella, "PDF", "leido", nota, previas[0].id))
+            return False
+        if ruta.stem.casefold() in self.rechazadas or self.rechazadas.intersection(posibles):
+            raise DocumentoInvalido("Su XML también está para revisar. Corrígelo primero.")
+        if factura is None:
+            raise DocumentoInvalido("No encontré su XML y no reconozco el diseño de este PDF.")
+        if motivo := motivo_revision(factura):
+            raise DocumentoInvalido(motivo)
+        return self._guardar(factura, previas[0] if previas else None, relativa, huella)
+
+    def _guardar(self, factura: Factura, previa, relativa: str, huella: str) -> bool:
         if previa and not previa.mismos_datos(factura):
             raise DocumentoInvalido(f"La factura {factura.numero} ya existe con datos distintos en {previa.archivo}.")
-    except DocumentoInvalido as error:
-        almacen.guardar_archivo(Archivo(relativa, huella, tipo, "revisar", str(error), None))
+        with self.almacen.transaccion():
+            factura_id = previa.id if previa else self.almacen.guardar_factura(factura, relativa)
+            if previa and previa.archivo not in self.presentes:
+                self.almacen.cambiar_archivo_origen(factura_id, relativa)
+            self.almacen.guardar_archivo(Archivo(relativa, huella, factura.origen, "leido", None, factura_id))
+        return previa is None
+
+    def procesar(self, ruta: Path, relativa: str, huella: str) -> bool:
+        """Devuelve True si agregó una factura."""
+        tipo = ruta.suffix[1:].upper()
+        try:
+            return (self.xml if tipo == "XML" else self.pdf)(ruta, relativa, huella)
+        except DocumentoInvalido as error:
+            motivo = str(error)
+        except Exception as error:  # un archivo raro no debe detener a los demás
+            # Sin el mensaje original: podría contener datos de la factura.
+            registro.error("Fallo al leer %s (%s)", relativa, type(error).__name__)
+            motivo = f"Error inesperado al leerlo ({type(error).__name__})."
+        self.almacen.guardar_archivo(Archivo(relativa, huella, tipo, "revisar", motivo, None))
         return False
-    except Exception as error:  # un archivo raro no debe detener a los demás
-        # Sin el mensaje original: podría contener datos de la factura.
-        registro.error("Fallo al leer %s (%s)", relativa, type(error).__name__)
-        motivo = f"Error inesperado al leerlo ({type(error).__name__})."
-        almacen.guardar_archivo(Archivo(relativa, huella, tipo, "revisar", motivo, None))
-        return False
-    with almacen.transaccion():
-        factura_id = previa.id if previa else almacen.guardar_factura(factura, relativa)
-        if previa and previa.archivo not in presentes:
-            almacen.cambiar_archivo_origen(factura_id, relativa)
-        almacen.guardar_archivo(Archivo(relativa, huella, tipo, "leido", None, factura_id))
-    return previa is None
 
 
 def procesar(carpeta: Path, almacen: Almacen, progreso: Progreso | None = None) -> Resumen:
@@ -86,7 +131,9 @@ def procesar(carpeta: Path, almacen: Almacen, progreso: Progreso | None = None) 
 
     for ruta, archivo in conocidos.items():
         if ruta not in presentes:
-            if archivo.estado == "leido" and archivo.huella not in huellas:
+            if archivo.tipo == "PDF" and archivo.factura_id and facturas[archivo.factura_id].origen == "XML":
+                almacen.olvidar_archivo(ruta)  # la factura sigue teniendo su XML
+            elif archivo.estado == "leido" and archivo.huella not in huellas:
                 resumen.ausentes.append(ruta)
         elif presentes[ruta][1] != archivo.huella and archivo.factura_id is not None:
             if facturas[archivo.factura_id].archivo == ruta:
@@ -98,11 +145,20 @@ def procesar(carpeta: Path, almacen: Almacen, progreso: Progreso | None = None) 
             almacen.olvidar_archivo(archivo.ruta)
 
     # Lo pendiente de revisión se reintenta: puede resolverse al cambiar otro archivo.
-    leidos = {a.ruta: a.huella for a in almacen.archivos("leido")}
-    por_leer = [(ruta, r, h) for ruta, (r, h) in presentes.items() if leidos.get(ruta) != h]
-    for i, (relativa, ruta, huella) in enumerate(por_leer, 1):
-        if progreso:
-            progreso(i, len(por_leer), ruta.name)
-        resumen.nuevas += _procesar_uno(ruta, relativa, huella, almacen, presentes)
+    def pendientes(tipo: str) -> list[tuple[str, Path, str]]:
+        leidos = {a.ruta: a.huella for a in almacen.archivos("leido")}
+        return [(ruta, r, h) for ruta, (r, h) in presentes.items() if r.suffix.lower() == tipo and leidos.get(ruta) != h]
+
+    lote = _Lote(almacen, presentes)
+    hechos = 0
+    for tipo in TIPOS:
+        # Se consulta en cada vuelta: un XML nuevo o corregido hace releer su PDF.
+        faltan = pendientes(tipo)
+        cantidad = hechos + len(faltan) + (len(pendientes(".pdf")) if tipo == ".xml" else 0)
+        for relativa, ruta, huella in faltan:
+            hechos += 1
+            if progreso:
+                progreso(hechos, cantidad, ruta.name)
+            resumen.nuevas += lote.procesar(ruta, relativa, huella)
     resumen.revisar = len(almacen.archivos("revisar"))
     return resumen

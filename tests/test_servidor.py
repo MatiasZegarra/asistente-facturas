@@ -107,3 +107,17 @@ def test_interpretar_con_reglas(cliente):
     r = cliente.post("/api/interpretar", json={"pregunta": "solo mayores a 1,000", "anteriores": r["filtros"]}).json()
     assert r["filtros"]["total_minimo"] == "1000" and r["filtros"]["hasta"] == "2026-11-30"
     assert len(buscar(cliente, **r["filtros"]).json()["facturas"]) == 2
+
+
+def test_ver_pdf_y_diferencias(cliente, tmp_path):
+    procesar(cliente)
+    por_numero = {f["numero"]: f for f in buscar(cliente).json()["facturas"]}
+    r = cliente.get(f"/api/facturas/{por_numero['F001-0305']['id']}/pdf")
+    assert r.content.startswith(b"%PDF") and r.headers["content-disposition"].startswith("inline")
+    assert por_numero["F001-0305"]["diferencia"] is None and por_numero["E001-47"]["origen"] == "PDF"
+    assert "295.00 en el PDF" in por_numero["F001-0091"]["diferencia"]
+    assert any("F001-0091" in x["archivo"] for x in cliente.get("/api/revisar").json())
+    assert por_numero["F001-0306"]["pdf"] is None
+    assert cliente.get(f"/api/facturas/{por_numero['F001-0306']['id']}/pdf").status_code == 404
+    (tmp_path / "facturas" / por_numero["F001-0305"]["pdf"]).unlink()
+    assert cliente.get(f"/api/facturas/{por_numero['F001-0305']['id']}/pdf").status_code == 404

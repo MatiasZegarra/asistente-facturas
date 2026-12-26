@@ -271,7 +271,8 @@ function ficha(b, id, fila) {
     ${linea(`− Detracción (${Number(r.pct_detraccion) ? `${esc(r.pct_detraccion)}%` : "no aplica"})`, dinero(r.detraccion))}
     ${linea("− Retención", dinero(r.retencion))}${linea("Monto neto", `${s} ${dinero(r.neto)}`, "f")}</dl>
     <h3>Datos de la factura</h3><dl class="da">${linea("Emisión", dia(r.fecha))}${linea("RUC", esc(r.ruc))}${linea("Concepto", esc(r.concepto))}</dl>
-    <h3>Origen</h3><dl class="da">${linea(`Leída del ${esc(r.origen)}`, esc(r.archivo))}</dl>
+    <h3>Origen</h3><dl class="da">${linea(`Leída del ${esc(r.origen)}`, esc(r.archivo))}${r.pdf ? linea("PDF", `<a href="/api/facturas/${r.id}/pdf" target="_blank" rel="noopener">Ver el PDF</a>`) : ""}</dl>
+    ${r.diferencia ? `<p class="nota">${esc(r.diferencia)}</p>` : ""}
     <h3><label for="corto">Nombre corto del proveedor</label></h3>
     <form id="fcorto"><input id="corto" maxlength="80" value="${r.nombre === r.razon_legal ? "" : esc(r.nombre)}" placeholder="Usar la razón social"><button class="o">Guardar</button></form><p id="mcorto" role="status"></p>`;
   $("fic").hidden = false;
@@ -375,7 +376,10 @@ $("proc").onclick = async () => {
 $("rev").onclick = async () => {
   try {
     const lista = await json("/api/revisar");
-    dialogo("Documentos para revisar", `<p>No aparecen en los resultados ni en los totales. Corrige o reemplaza el archivo y vuelve a procesar la carpeta.</p><ul class="lista">${lista.map((x) => `<li><strong>${esc(x.archivo)}</strong><br>${esc(x.motivo)}</li>`).join("")}</ul>`);
+    const grupo = (t, p, l) => (l.length ? `<h3>${t}</h3><p>${p}</p><ul class="lista">${l.map((x) => `<li><strong>${esc(x.archivo)}</strong><br>${esc(x.motivo)}</li>`).join("")}</ul>` : "");
+    dialogo("Documentos para revisar",
+      grupo("No se usan", "No aparecen en los resultados ni en los totales. Corrige o reemplaza el archivo y vuelve a procesar la carpeta.", lista.filter((x) => !x.usada)) +
+      grupo("El PDF no coincide con el XML", "La factura sí aparece, con los datos del XML.", lista.filter((x) => x.usada)));
   } catch (e) {
     dialogo("Documentos para revisar", `<p>${esc(e.message)}</p>`);
   }

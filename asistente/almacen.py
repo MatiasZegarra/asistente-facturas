@@ -56,6 +56,8 @@ class FacturaGuardada(Factura):
 
 @dataclass(frozen=True)
 class Archivo:
+    """`motivo` explica por qué hay que revisarlo o, en un PDF leído, en qué no coincide con su XML."""
+
     ruta: str
     huella: str
     tipo: str
@@ -107,7 +109,18 @@ class Almacen:
         ]
 
     def buscar_clave(self, f: Factura) -> FacturaGuardada | None:
-        return next(iter(self.facturas("f.ruc = ? AND f.clave = ?", (f.ruc, f.clave))), None)
+        return self.buscar_referencia(f.ruc, f.clave)
+
+    def buscar_referencia(self, ruc: str, clave: str) -> FacturaGuardada | None:
+        return next(iter(self.facturas("f.ruc = ? AND f.clave = ?", (ruc, clave))), None)
+
+    def pdfs(self) -> dict[int, tuple[str, str | None]]:
+        """PDF de cada factura y en qué no coincide con el XML. Si hay varios, primero el que no coincide."""
+        filas = self._db.execute(
+            "SELECT factura_id, ruta, motivo FROM archivos WHERE tipo = 'PDF' AND estado = 'leido' "
+            "AND factura_id IS NOT NULL ORDER BY motivo IS NOT NULL, ruta DESC"
+        )
+        return {r["factura_id"]: (r["ruta"], r["motivo"]) for r in filas}
 
     def guardar_factura(self, f: Factura, archivo: str) -> int:
         self._db.execute(

@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-from .almacen import Almacen, FacturaGuardada
+from .almacen import Almacen, Archivo, FacturaGuardada
 from .configuracion import Configuracion
 from .consultas import Filtros, Total, buscar
 from .exportador import crear_excel
@@ -75,14 +75,19 @@ def _dinero(valor: Decimal) -> str:
     return str(valor.quantize(Decimal("0.01"), ROUND_HALF_UP))
 
 
-def _factura(f: FacturaGuardada) -> dict:
+def _factura(f: FacturaGuardada, pdf: str | None = None, diferencia: str | None = None) -> dict:
     return {
         "id": f.id, "numero": f.numero, "fecha": f.fecha.isoformat(), "nombre": f.nombre, "razon_legal": f.razon_legal,
         "ruc": f.ruc, "concepto": f.concepto, "moneda": f.moneda, "importe": _dinero(f.importe), "igv": _dinero(f.igv),
         "total": _dinero(f.total), "pct_detraccion": f"{(f.pct_detraccion * 100).normalize():f}",
         "detraccion": _dinero(f.detraccion), "retencion": "0.00", "neto": _dinero(f.neto),
-        "origen": f.origen, "archivo": f.archivo,
+        "origen": f.origen, "archivo": f.archivo, "pdf": pdf, "diferencia": diferencia,
     }
+
+
+def _por_revisar(a: Almacen) -> list[Archivo]:
+    """Los que no se pudieron usar y los PDF que no coinciden con su XML."""
+    return [x for x in a.archivos() if x.motivo]
 
 
 def _total(t: Total) -> dict:
@@ -120,17 +125,18 @@ def crear_app(config: Configuracion) -> FastAPI:
 
     @app.get("/api/estado")
     def estado() -> dict:
+        avance = asdict(proceso)  # primero: si dice que terminó, lo que se lee después está completo
         existe = config.carpeta_facturas.is_dir()
         with almacen() as a:
             facturas, conocidos = a.facturas(), {x.ruta for x in a.archivos()}
-            revisar, proveedores = len(a.archivos("revisar")), a.proveedores()
+            revisar, proveedores = len(_por_revisar(a)), a.proveedores()
         return {
             "demo": config.demo, "facturas": len(facturas), "revisar": revisar,
             "nuevos": len(archivos_de(config.carpeta_facturas).keys() - conocidos) if existe else 0,
             "aviso": None if existe else f"No existe la carpeta {config.carpeta_facturas}",
             "meses": sorted({f.fecha.isoformat()[:7] for f in facturas}, reverse=True),
             "proveedores": [{"ruc": p["ruc"], "nombre": p["nombre"]} for p in proveedores],
-            "proceso": asdict(proceso),
+            "proceso": avance,
         }
 
     def _trabajar() -> None:
@@ -160,16 +166,26 @@ def crear_app(config: Configuracion) -> FastAPI:
     @app.get("/api/revisar")
     def revisar() -> list[dict]:
         with almacen() as a:
-            return [{"archivo": x.ruta, "motivo": x.motivo} for x in a.archivos("revisar")]
+            return [{"archivo": x.ruta, "motivo": x.motivo, "usada": x.estado == "leido"} for x in _por_revisar(a)]
 
     @app.post("/api/buscar")
     def buscar_facturas(b: Busqueda) -> dict:
         with almacen() as a:
-            r = buscar(a, b.filtros.filtros())
+            r, pdfs = buscar(a, b.filtros.filtros()), a.pdfs()
         return {
-            "facturas": [_factura(f) for f in r.facturas],
+            "facturas": [_factura(f, *pdfs.get(f.id, ())) for f in r.facturas],
             "totales": [_total(t) for t in r.totales], "grupos": [_total(t) for t in r.grupos],
         }
+
+    @app.get("/api/facturas/{factura_id}/pdf")
+    def ver_pdf(factura_id: int) -> FileResponse:
+        with almacen() as a:
+            relativa = a.pdfs().get(factura_id, (None,))[0]
+        carpeta = config.carpeta_facturas.resolve()
+        ruta = (carpeta / relativa).resolve() if relativa else None
+        if ruta is None or not ruta.is_relative_to(carpeta) or not ruta.is_file():
+            raise HTTPException(404, "No encontré el PDF de esa factura. Vuelve a procesar la carpeta.")
+        return FileResponse(ruta, media_type="application/pdf", filename=ruta.name, content_disposition_type="inline")
 
     @app.post("/api/interpretar")
     def interpretar(p: Pregunta) -> dict:

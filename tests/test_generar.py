@@ -6,7 +6,7 @@ from ejemplos import generar as g
 def test_genera_todos_los_casos(tmp_path):
     g.escribir(tmp_path)
     assert len(list(tmp_path.glob("*.xml"))) == 19
-    assert len(list(tmp_path.glob("*.pdf"))) == 5
+    assert len(list(tmp_path.glob("*.pdf"))) == 7
 
 
 def test_xml_bien_formado_y_montos():

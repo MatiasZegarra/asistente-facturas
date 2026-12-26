@@ -127,6 +127,11 @@ def pdf(f: Ficticia, ruta: Path, diseno: str = "ejemplo") -> None:
     ruc, nombre = PROVEEDORES[f.proveedor]
     if diseno == "desconocido":
         filas = ["Resumen de consumo", f"Documento {f.numero}", f"A pagar {dinero(f.monto_total)}"]
+    elif diseno == "otro":  # como el de un proveedor cuyo diseño no se conoce
+        filas = [
+            "FACTURA DE VENTA ELECTRÓNICA", f"{nombre} - {ruc}", f"{f.numero.replace('-', ' - 0000')}",
+            f"Cliente {RECEPTOR[1]} ({RECEPTOR[0]})", *[d for d, _ in f.lineas], f"A pagar {dinero(f.monto_total)}",
+        ]
     else:
         filas = [
             nombre, f"RUC: {ruc}", "FACTURA ELECTRÓNICA", f"Nro. {f.numero}", "",
@@ -176,6 +181,9 @@ def escribir(carpeta: Path) -> None:
         (carpeta / f"{nombre(f)}.xml").write_bytes(xml(f))
     for f in (VALIDAS[0], VALIDAS[3], VALIDAS[8], SOLO_PDF):
         pdf(f, carpeta / f"{nombre(f)}.pdf")
+    pdf(VALIDAS[5], carpeta / f"{nombre(VALIDAS[5])}.pdf", "otro")
+    # Su PDF muestra un importe distinto al del XML.
+    pdf(replace(VALIDAS[7], lineas=(("Tóner para impresoras", "295.00"),)), carpeta / f"{nombre(VALIDAS[7])}.pdf")
     (carpeta / "copia-de-F001-0305.xml").write_bytes(xml(VALIDAS[3]) + b"\n")
     distinta = replace(VALIDAS[4], lineas=(("Alquiler de equipos de red", "330.00"),))
     (carpeta / "version-distinta-F001-0306.xml").write_bytes(xml(distinta))
