@@ -125,7 +125,8 @@ class Almacen:
     def guardar_factura(self, f: Factura, archivo: str) -> int:
         self._db.execute(
             "INSERT INTO proveedores (ruc, razon_legal) VALUES (?, ?) "
-            "ON CONFLICT (ruc) DO UPDATE SET razon_legal = excluded.razon_legal WHERE ?",
+            "ON CONFLICT (ruc) DO UPDATE SET razon_legal = excluded.razon_legal "
+            "WHERE ? OR razon_legal = 'Proveedor con RUC ' || ruc",
             (f.ruc, f.razon_legal, f.origen == "XML"),  # el nombre leído de un PDF es menos fiable
         )
         cursor = self._db.execute(
@@ -177,6 +178,18 @@ class Almacen:
     def poner_nombre_corto(self, ruc: str, nombre: str) -> bool:
         limpio = " ".join(nombre.split()) or None
         return self._db.execute("UPDATE proveedores SET nombre_corto = ? WHERE ruc = ?", (limpio, ruc)).rowcount == 1
+
+    def nombres_iniciales(self, nombres: dict[str, str]) -> int:
+        """Agrega nombres cortos sin tocar los ya puestos. Sirve también para proveedores aún sin facturas."""
+        with self.transaccion():
+            return sum(
+                self._db.execute(
+                    "INSERT INTO proveedores (ruc, razon_legal, nombre_corto) VALUES (?, 'Proveedor con RUC ' || ?, ?) "
+                    "ON CONFLICT (ruc) DO UPDATE SET nombre_corto = excluded.nombre_corto WHERE nombre_corto IS NULL",
+                    (ruc, ruc, nombre),
+                ).rowcount
+                for ruc, nombre in nombres.items()
+            )
 
     def volcado(self) -> str:
         """Todo el contenido como texto, para comparar en las pruebas."""

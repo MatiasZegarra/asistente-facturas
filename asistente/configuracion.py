@@ -11,7 +11,7 @@ class Configuracion:
     carpeta_facturas: Path
     carpeta_datos: Path
     puerto: int = 8765
-    modelo: str = "qwen3:4b-instruct"
+    modelo: str = "qwen3:4b-instruct"  # vacío: sin IA
     demo: bool = False
 
 

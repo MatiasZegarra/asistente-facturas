@@ -90,6 +90,11 @@ def test_sin_ollama_se_explica():
     assert r.filtros == Filtros(**NOV) and "no está disponible" in r.aviso
 
 
+def test_sin_ia_elegida_no_la_menciona():
+    r = Interprete("").interpretar("facturas de noviembre de cosas varias", HOY, PROVEEDORES, CONCEPTOS)
+    assert r.filtros == Filtros(**NOV) and "cosas varias" in r.aviso and "IA" not in r.aviso
+
+
 def test_no_envia_montos_ni_conceptos(ollama):
     leer(ollama, "algo rarísimo")
     enviado = json.dumps(ollama.recibidos[0], ensure_ascii=False)

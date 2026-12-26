@@ -155,6 +155,8 @@ class Interprete:
     def _completar(self, r: Interpretacion, hoy: date, proveedores: list[dict], conceptos: list[str]) -> Respuesta:
         if not r.sin_entender:
             return Respuesta(r.filtros, r.aviso)
+        if not self.modelo:
+            return Respuesta(r.filtros, self._no_entendi(r))
         rucs = {p["nombre_corto"] or p["razon_legal"]: p["ruc"] for p in proveedores}
         try:
             datos = self._preguntar(r.texto, hoy, list(rucs))
