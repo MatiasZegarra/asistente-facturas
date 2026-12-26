@@ -1,0 +1,19 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.DS_Store
+# Datos reales: nunca al repositorio
+*.xml
+*.pdf
+*.xls
+*.xlsx
+*.xlsm
+*.csv
+*.db
+*.db-*
+*.zip
+*.log
+config.json
+datos/
+!ejemplos/**/*.xml
+!ejemplos/**/*.pdf

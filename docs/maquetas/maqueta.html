@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Maqueta: Consulta de préstamos</title>
+<style>
+:root{color-scheme:light;--ink:#18262b;--soft:#4f6066;--line:#d5dee0;--edge:#71868b;--bg:#f1f5f5;--card:#fff;--acc:#0b6470;--dark:#084d56;--tint:#e1eff0;--warn:#7d4a00;--warnbg:#fff2d9}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+.demo{background:var(--warnbg);color:var(--warn);padding:6px 24px;font-size:14px;text-align:center}
+.wrap{max-width:1080px;margin:auto;padding:0 24px}
+header{background:var(--card);border-bottom:1px solid var(--line)}
+header .wrap{display:flex;align-items:center;justify-content:space-between;gap:12px 24px;flex-wrap:wrap;padding-block:14px}
+h1{font-size:20px;margin:0}h2{font-size:18px;margin:0 0 12px}
+.docs{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap}
+button,input,select{font:inherit;color:inherit}
+button{border:1px solid var(--edge);background:var(--card);border-radius:6px;padding:9px 14px;min-height:44px;cursor:pointer;transition:background .18s,border-color .18s,color .18s}
+button:hover{background:var(--tint);border-color:var(--acc)}button:disabled{opacity:.6;cursor:default}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.pri{background:var(--acc);border-color:var(--acc);color:#fff}.pri:hover{background:var(--dark)}
+.sec{border-color:var(--acc);color:var(--acc);font-weight:600}
+.link{border:0;background:none;padding:4px;min-height:32px;color:inherit;text-decoration:underline;text-underline-offset:3px}
+main.wrap{padding-block:36px 56px}
+label[for=q]{font-weight:600;font-size:26px;line-height:1.25;display:block;margin-bottom:12px}
+#f{display:flex;gap:8px}#q{flex:1;min-width:0;padding:12px 14px;font-size:18px;border:1px solid var(--edge);border-radius:6px;background:#fff}
+#f button{min-width:124px}
+.quick{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 28px}.quick button{border-radius:22px}
+.quick button[aria-pressed=true]{background:var(--tint);border-color:var(--acc);color:var(--dark);font-weight:600}
+.und{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 16px;background:var(--tint);border-radius:6px}
+select{min-height:40px;padding:6px 8px;border:1px solid var(--edge);border-radius:6px;background:#fff;max-width:100%}
+.warn{padding:12px 16px;background:var(--warnbg);color:var(--warn);border-radius:6px;margin-top:12px}
+pre{white-space:pre-wrap;margin:8px 0 0;font:13px/1.5 Consolas,Menlo,monospace}
+fieldset{border:0;padding:0;margin:20px 0 12px;display:flex;flex-wrap:wrap;gap:4px 20px}legend{font-weight:600;padding:0}
+fieldset label{display:flex;gap:8px;align-items:center;min-height:36px;cursor:pointer}input[type=checkbox]{accent-color:var(--acc);width:18px;height:18px;margin:0}
+.tw{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:6px;transition:opacity .18s}[aria-busy=true] .tw{opacity:.4}
+table{border-collapse:collapse;width:100%}th,td{padding:10px 16px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+#tb>tr:last-child td{border-bottom:0}#tb>tr.r:hover{background:#f6fafa}
+.n{text-align:right;font-variant-numeric:tabular-nums}
+th{padding:2px 8px}th button{border:0;background:none;padding:6px 8px;font-size:14px;font-weight:600;color:var(--soft)}
+.open{border:0;background:none;padding:2px 4px;min-height:32px;text-align:left}.open::before{content:"";display:inline-block;width:7px;height:7px;border:solid var(--acc);border-width:0 2px 2px 0;transform:rotate(-45deg);margin-right:12px;transition:transform .18s}
+.open[aria-expanded=true]::before{transform:rotate(45deg)}
+.det td{background:#f6fafa;white-space:normal;padding-left:40px}.det dl{display:flex;flex-wrap:wrap;gap:8px 32px;margin:0}.det dl+dl{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}dt{font-size:14px;color:var(--soft)}dd{margin:0}
+.nuevo{animation:n 2.4s ease-out}@keyframes n{from{background:#bfe0e3}}
+.foot{display:flex;justify-content:space-between;align-items:center;gap:12px 24px;flex-wrap:wrap;margin-top:16px}.foot strong{font-size:18px}
+.empty{padding:32px 24px;text-align:center;white-space:normal}.empty p{margin:0 0 12px}
+progress{accent-color:var(--acc);width:140px}
+dialog{border:1px solid var(--line);border-radius:8px;padding:24px;max-width:680px;width:calc(100% - 32px);color:var(--ink)}dialog::backdrop{background:#10202688}
+dialog li{margin-bottom:8px}dialog form{margin-top:20px}dialog th{padding:8px 16px;font-size:14px;color:var(--soft)}
+@media(max-width:600px){#f{flex-wrap:wrap}#q{flex-basis:100%}#f button{width:100%}.foot .sec{width:100%}}
+@media(prefers-reduced-motion:reduce){*,*::before{transition:none!important;animation:none!important}}
+</style></head><body>
+<div class="demo">Maqueta con datos ficticios. No lee documentos ni usa IA.</div>
+<header><div class="wrap"><h1>Consulta de préstamos</h1>
+<div class="docs"><span id="est" role="status"></span><progress id="bar" max="3" value="0" aria-label="Avance de lectura" hidden></progress><button class="sec" id="proc">Procesar 3 nuevos</button></div></div></header>
+<main class="wrap"><form id="f"></form>
+<div id="res"><div class="und" id="und"><span id="ul">Entendí:</span><select id="tipo" aria-label="Qué buscar"><option value="vencidas">cuotas vencidas</option><option value="pagos">pagos recibidos</option><option value="saldo">saldo pendiente</option><option value="multi">más de una cuota vencida</option></select><select id="mes" aria-label="Mes"></select><select id="cli" aria-label="Cliente"></select></div>
+<div id="msg" role="status"></div>
+<div id="out"><fieldset id="cols"></fieldset><div class="tw"><table><thead id="th"></thead><tbody id="tb"></tbody></table></div>
+<div class="foot"><div><strong id="sum" role="status"></strong><div>2 documentos no se pudieron leer: puede faltar información. <button class="link" id="rev">Ver cuáles</button></div></div>
+<div><button class="link" id="all">Exportar todo</button> <button class="sec" id="xls">Descargar Excel</button></div></div></div></div></main>
+<dialog id="d" aria-labelledby="dt"><h2 id="dt"></h2><div id="db"></div><form method="dialog"><button class="pri">Cerrar</button></form></dialog>
+<script>
+const $=i=>document.getElementById(i),HOY='2026-12-25';
+$('f').insertAdjacentHTML('beforebegin','<label for="q">¿Qué quieres saber?</label>');
+$('f').innerHTML='<input id="q" autocomplete="off"><button class="pri" id="go">Consultar</button>';
+$('f').insertAdjacentHTML('afterend','<div class="quick" role="group" aria-label="Consultas rápidas"><button data-t="vencidas" data-m="11">Vencidas en noviembre</button><button data-t="pagos" data-m="12">Pagos de diciembre</button><button data-t="saldo" data-m="">Saldo por cliente</button><button data-t="multi" data-m="">Más de una cuota vencida</button></div>');
+const mk=([cliente,prestamo,cuota,venc,monto,pagado,fpago,archivo])=>({cliente,prestamo,cuota,venc,monto,pagado,fpago,archivo,pend:monto-pagado,mora:monto>pagado&&venc<HOY?Math.round((Date.parse(HOY)-Date.parse(venc))/864e5):0});
+const R=[['Cliente A','P-001',4,'2026-10-10',500,500,'2026-10-09','prestamo_001.pdf, pág. 2'],['Cliente A','P-001',5,'2026-11-10',500,0,'','prestamo_001.pdf, pág. 2'],['Cliente A','P-001',6,'2026-12-10',500,0,'','prestamo_001.pdf, pág. 2'],
+['Cliente B','P-014',3,'2026-11-15',820,300,'2026-11-20','prestamo_014.xml'],['Cliente B','P-014',4,'2026-12-15',820,820,'2026-12-14','prestamo_014.xml'],
+['Cliente C','P-022',8,'2026-11-28',1250,0,'','prestamo_022.pdf, pág. 1'],['Cliente C','P-022',9,'2026-12-28',1250,0,'','prestamo_022.pdf, pág. 1'],
+['Cliente D','P-030',1,'2026-11-05',640,640,'2026-11-05','prestamo_030.pdf, pág. 3'],['Cliente D','P-030',2,'2026-12-05',640,640,'2026-12-04','prestamo_030.pdf, pág. 3']].map(mk);
+const N=[['Cliente E','P-041',2,'2026-11-18',410,0,'','prestamo_041.pdf, pág. 1'],['Cliente F','P-042',7,'2026-11-22',975,0,'','prestamo_042.pdf, pág. 1'],['Cliente G','P-043',1,'2026-12-20',300,300,'2026-12-19','prestamo_043.xml']].map(mk);
+const C={cliente:['Cliente'],monto:['Monto','m'],venc:['Vencimiento','f'],prestamo:['Préstamo'],cuota:['Cuota','n'],pagado:['Pagado','m'],pend:['Pendiente','m'],mora:['Días de mora','n'],fpago:['Fecha de pago','f'],archivo:['Archivo y página'],num:['Cuotas vencidas','n']};
+const M=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'],ALL=['cliente','monto','venc','prestamo','cuota','pagado','pend','mora','archivo'];
+const V={vencidas:{cols:ALL,on:['cliente','monto','venc'],tot:'monto',txt:'cuotas vencidas'},pagos:{cols:['cliente','pagado','fpago','prestamo','cuota','archivo'],on:['cliente','pagado','fpago'],tot:'pagado',txt:'pagos recibidos'},saldo:{cols:['cliente','pend'],on:['cliente','pend'],tot:'pend',txt:'saldo por cliente'},multi:{cols:['cliente','num','pend'],on:['cliente','num','pend'],tot:'pend',txt:'clientes con más de una cuota vencida'}};
+let t='vencidas',m='11',c='',ord=['venc',1],rows=[],ab=null,fresh=new Set,ocup=false,hechos=4;
+const esc=s=>String(s).replace(/[&<>"]/g,x=>'&#'+x.charCodeAt(0)+';'),money=n=>n.toLocaleString('en-US',{minimumFractionDigits:2}),fmt=(k,v)=>C[k][1]=='m'?money(v):C[k][1]=='f'?(v?v.split('-').reverse().join('/'):'-'):v;
+const cl=k=>/[mn]/.test(C[k][1]||'')?' class="n"':'',vis=()=>V[t].cols.filter(k=>V[t].on.includes(k)),sinMes=()=>t=='saldo'||t=='multi',wait=ms=>new Promise(r=>setTimeout(r,ms));
+$('mes').innerHTML='<option value="">en todos los meses</option>'+M.map((x,i)=>`<option value="${String(i+1).padStart(2,'0')}">en ${x} de 2026</option>`).join('');
+function group(rs){return Object.values(rs.reduce((a,r)=>{const g=a[r.cliente]??={cliente:r.cliente,pend:0,num:0,sub:[]};g.pend+=r.pend;g.num++;g.sub.push(r);return a},{}))}
+function calc(){const inM=d=>!m||d.slice(5,7)==m,b=R.filter(r=>!c||r.cliente==c);
+ rows=t=='vencidas'?b.filter(r=>r.mora>0&&inM(r.venc)):t=='pagos'?b.filter(r=>r.fpago&&inM(r.fpago)):t=='saldo'?group(b.filter(r=>r.pend>0)):group(b.filter(r=>r.mora>0)).filter(g=>g.num>1);
+ const [k,s]=ord;rows.sort((x,y)=>(x[k]>y[k]?1:x[k]<y[k]?-1:0)*s)}
+function frase(){return V[t].txt+(!sinMes()&&m?' en '+M[m-1]:'')+(c?' de '+c:'')}
+function show(txt){
+ if(!V[t].cols.includes(ord[0]))ord=['cliente',1];ab=null;
+ $('q').value=txt??frase();$('tipo').value=t;$('mes').value=m;$('mes').hidden=sinMes();
+ $('cli').innerHTML='<option value="">de todos los clientes</option>'+[...new Set(R.map(r=>r.cliente))].map(x=>`<option value="${x}">de ${x}</option>`).join('');$('cli').value=c;
+ document.querySelectorAll('[data-t]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t==t&&!c&&(sinMes()||b.dataset.m==m)));
+ $('msg').innerHTML=t=='multi'?'<div class="warn"><strong>Consulta no verificada.</strong> La escribió la IA. Revisa el resultado antes de usarlo.<pre>SELECT cliente, COUNT(*) AS cuotas_vencidas, SUM(pendiente) AS pendiente\nFROM cuotas\nWHERE pendiente &gt; 0 AND vencimiento &lt; \'2026-12-25\''+(c?' AND cliente = \''+esc(c)+'\'':'')+'\nGROUP BY cliente HAVING COUNT(*) &gt; 1</pre></div>':'';
+ $('und').hidden=$('out').hidden=false;
+ $('cols').innerHTML='<legend>Columnas de la tabla y del Excel</legend>'+V[t].cols.map(k=>`<label><input type="checkbox" value="${k}" ${V[t].on.includes(k)?'checked':''}>${C[k][0]}</label>`).join('');draw()}
+const ficha=r=>'<dl>'+['prestamo','cuota','venc','monto','pagado','pend','mora','archivo'].map(k=>`<div><dt>${C[k][0]}</dt><dd>${esc(fmt(k,r[k]))}</dd></div>`).join('')+'</dl>';
+function draw(){calc();const cs=vis();
+ $('th').innerHTML='<tr>'+cs.map(k=>`<th scope="col"${cl(k)} aria-sort="${ord[0]==k?(ord[1]>0?'ascending':'descending'):'none'}"><button data-o="${k}">${C[k][0]}${ord[0]==k?(ord[1]>0?' ↑':' ↓'):''}</button></th>`).join('')+'</tr>';
+ $('tb').innerHTML=!cs.length?'<tr><td class="empty">Marca al menos una columna para ver el resultado.</td></tr>':!rows.length?`<tr><td class="empty" colspan="${cs.length}"><p>No hay ${esc(frase())}.</p><button id="amp">${m&&!sinMes()?'Buscar en todos los meses':'Quitar el filtro de cliente'}</button></td></tr>`:
+ rows.map((r,i)=>`<tr class="r${fresh.has(r)?' nuevo':''}">`+cs.map((k,j)=>`<td${cl(k)}>${j?esc(fmt(k,r[k])):`<button class="open" data-r="${i}" aria-expanded="${ab==i}">${esc(fmt(k,r[k]))}</button>`}</td>`).join('')+'</tr>'+(ab==i?`<tr class="det"><td colspan="${cs.length}">${(r.sub||[r]).map(ficha).join('')}</td></tr>`:'')).join('');
+ $('sum').textContent=rows.length+(rows.length==1?' fila':' filas')+(cs.includes(V[t].tot)?' · Total '+C[V[t].tot][0].toLowerCase()+': '+money(rows.reduce((a,r)=>a+r[V[t].tot],0)):'');
+ $('xls').disabled=!cs.length||!rows.length}
+async function ask(){if(ocup)return;const txt=$('q').value,s=txt.toLowerCase();ocup=true;$('go').disabled=true;$('go').textContent='Buscando…';$('res').setAttribute('aria-busy','true');await wait(600);
+ ocup=false;$('go').disabled=false;$('go').textContent='Consultar';$('res').removeAttribute('aria-busy');
+ const nt=/m[aá]s de una/.test(s)?'multi':/saldo|debe/.test(s)?'saldo':/vencid|no pag|no me pag|atras/.test(s)?'vencidas':/pago|pagaron/.test(s)?'pagos':'';
+ if(!nt){$('und').hidden=$('out').hidden=true;$('msg').innerHTML='<div class="warn" role="alert"><strong>La maqueta no reconoce esta pregunta.</strong> Prueba con vencidas, pagos o saldo, o elige una consulta rápida. La aplicación real usará la IA local para interpretarla.</div>';return}
+ t=nt;const i=M.findIndex(x=>s.includes(x));m=i<0?'':String(i+1).padStart(2,'0');c=[...new Set(R.map(r=>r.cliente))].find(x=>RegExp(x.toLowerCase()+'(?![a-z])').test(s))||'';show(txt)}
+$('f').onsubmit=e=>{e.preventDefault();ask()};
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{t=b.dataset.t;m=b.dataset.m;c='';show()});
+$('tipo').onchange=e=>{t=e.target.value;show()};$('mes').onchange=e=>{m=e.target.value;show()};$('cli').onchange=e=>{c=e.target.value;show()};
+$('cols').onchange=()=>{V[t].on=[...$('cols').querySelectorAll(':checked')].map(x=>x.value);ab=null;draw()};
+$('th').onclick=e=>{const k=e.target.dataset.o;if(!k)return;ord=[k,ord[0]==k?-ord[1]:1];ab=null;draw();$('th').querySelector(`[data-o=${k}]`).focus()};
+$('tb').onclick=e=>{if(e.target.id=='amp'){if(m&&!sinMes())m='';else c='';show();return}const b=e.target.closest('[data-r]');if(!b)return;const i=+b.dataset.r;ab=ab==i?null:i;fresh.clear();draw();$('tb').querySelector(`[data-r="${i}"]`).focus()};
+function dlg(h,b){$('dt').textContent=h;$('db').innerHTML=b;$('d').showModal()}
+function excel(rs,cs){dlg('Vista previa del Excel',`<div class="tw" tabindex="0" role="region" aria-label="Vista previa"><table><thead><tr>${cs.map(k=>`<th scope="col"${cl(k)}>${C[k][0]}</th>`).join('')}</tr></thead><tbody>${rs.slice(0,5).map(r=>'<tr>'+cs.map(k=>`<td${cl(k)}>${esc(fmt(k,r[k]))}</td>`).join('')+'</tr>').join('')}</tbody></table></div><p>${rs.length>5?'Se muestran 5 de '+rs.length+' filas. ':''}El archivo incluiría también las hojas <strong>Detalle de la consulta</strong> y <strong>Para revisar</strong>.</p><p>La maqueta no genera el archivo.</p>`)}
+$('xls').onclick=()=>excel(rows,vis());$('all').onclick=()=>excel(R,ALL);
+$('rev').onclick=()=>dlg('Documentos para revisar','<ul><li><strong>prestamo_009.pdf:</strong> las cuotas no suman el total del préstamo.</li><li><strong>estado_enero.pdf:</strong> formato desconocido.</li></ul>');
+const est=()=>$('est').textContent=hechos+' documentos leídos, 2 para revisar';
+$('proc').onclick=async()=>{$('proc').disabled=true;$('proc').textContent='Procesando…';$('bar').hidden=false;
+ for(let i=0;i<3;i++){$('bar').value=i;$('est').textContent=`Leyendo ${i+1} de 3: ${N[i].archivo.split(',')[0]}`;await wait(900)}
+ R.push(...N);hechos=7;fresh=new Set(N);$('bar').hidden=true;$('proc').hidden=true;est();if(!$('out').hidden)show($('q').value)};
+est();show();
+</script></body></html>
