@@ -41,7 +41,7 @@ Carpeta (XML + PDF) -> Lectores -> Validación -> SQLite -> Consultas -> Pantall
 | Almacén | Guardar y recuperar facturas | SQLite |
 | Intérprete | Convertir la pregunta en filtros | Ollama |
 | Consultas | Aplicar filtros y calcular totales por moneda | Almacén |
-| Exportador | Crear el Excel | openpyxl |
+| Exportador | Crear el Excel | XlsxWriter (guarda el resultado de las fórmulas) |
 | Servidor y pantalla | Unir todo en el navegador | FastAPI, HTML, CSS y JavaScript |
 
 Se usa Python 3.13 con versiones fijas de las librerías.
