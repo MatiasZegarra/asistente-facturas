@@ -11,6 +11,7 @@ from .modelo import DocumentoInvalido
 from .validacion import motivo_revision
 
 registro = logging.getLogger(__name__)
+TIPOS = {".xml"}
 Progreso = Callable[[int, int, str], None]
 
 
@@ -19,6 +20,12 @@ class Resumen:
     nuevas: int = 0
     revisar: int = 0
     ausentes: list[str] = field(default_factory=list)  # borrados de la carpeta, con su factura conservada
+
+
+def archivos_de(carpeta: Path) -> dict[str, Path]:
+    """Ruta relativa de cada documento de la carpeta, en orden alfabético."""
+    rutas = sorted(r for r in carpeta.rglob("*") if r.suffix.lower() in TIPOS and r.is_file())
+    return {r.relative_to(carpeta).as_posix(): r for r in rutas}
 
 
 def _contenido(ruta: Path) -> bytes | None:
@@ -71,8 +78,7 @@ def _procesar_uno(ruta: Path, relativa: str, huella: str, almacen: Almacen, pres
 def procesar(carpeta: Path, almacen: Almacen, progreso: Progreso | None = None) -> Resumen:
     if not carpeta.is_dir():
         raise FileNotFoundError(f"No existe la carpeta {carpeta}")
-    rutas = sorted(r for r in carpeta.rglob("*") if r.suffix.lower() == ".xml" and r.is_file())
-    presentes = {r.relative_to(carpeta).as_posix(): (r, _huella(r)) for r in rutas}
+    presentes = {relativa: (r, _huella(r)) for relativa, r in archivos_de(carpeta).items()}
     conocidos = {a.ruta: a for a in almacen.archivos()}
     facturas = {f.id: f for f in almacen.facturas()}
     huellas = {h for _, h in presentes.values()}

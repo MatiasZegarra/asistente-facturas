@@ -1,0 +1,186 @@
+"""Servidor local: une la base de datos, las consultas y la pantalla. Solo atiende a este equipo."""
+import logging
+import threading
+from contextlib import contextmanager
+from dataclasses import asdict, dataclass
+from datetime import date, datetime
+from decimal import ROUND_HALF_UP, Decimal
+from pathlib import Path
+from typing import Annotated, Literal
+
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict, Field
+
+from .almacen import Almacen, FacturaGuardada
+from .configuracion import Configuracion
+from .consultas import Filtros, Total, buscar
+from .exportador import crear_excel
+from .procesador import archivos_de, procesar
+
+registro = logging.getLogger(__name__)
+WEB = Path(__file__).parent / "web"
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+CSP = "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+
+Monto = Annotated[Decimal, Field(ge=0, le=Decimal("1e12"), allow_inf_nan=False)]
+
+
+class FiltrosEntrada(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    desde: date | None = None
+    hasta: date | None = None
+    moneda: Literal["USD", "PEN"] | None = None
+    proveedor: Annotated[str, Field(pattern=r"^\d{11}$")] | None = None
+    numero: Annotated[str, Field(max_length=30)] | None = None
+    con_detraccion: bool | None = None
+    total_minimo: Monto | None = None
+    total_maximo: Monto | None = None
+    texto_concepto: Annotated[str, Field(max_length=100)] | None = None
+    agrupar_por_proveedor: bool = False
+
+    def filtros(self) -> Filtros:
+        return Filtros(**self.model_dump())
+
+
+class Busqueda(BaseModel):
+    filtros: FiltrosEntrada
+    pregunta: Annotated[str, Field(max_length=500)] = ""
+
+
+class NombreCorto(BaseModel):
+    nombre_corto: Annotated[str, Field(max_length=80)]
+
+
+@dataclass
+class Proceso:
+    activo: bool = False
+    actual: int = 0
+    cantidad: int = 0
+    archivo: str = ""
+    error: str | None = None
+    nuevas: int = 0
+    ausentes: tuple[str, ...] = ()
+
+
+def _dinero(valor: Decimal) -> str:
+    return str(valor.quantize(Decimal("0.01"), ROUND_HALF_UP))
+
+
+def _factura(f: FacturaGuardada) -> dict:
+    return {
+        "id": f.id, "numero": f.numero, "fecha": f.fecha.isoformat(), "nombre": f.nombre, "razon_legal": f.razon_legal,
+        "ruc": f.ruc, "concepto": f.concepto, "moneda": f.moneda, "importe": _dinero(f.importe), "igv": _dinero(f.igv),
+        "total": _dinero(f.total), "pct_detraccion": f"{(f.pct_detraccion * 100).normalize():f}",
+        "detraccion": _dinero(f.detraccion), "retencion": "0.00", "neto": _dinero(f.neto),
+        "origen": f.origen, "archivo": f.archivo,
+    }
+
+
+def _total(t: Total) -> dict:
+    datos = {"moneda": t.moneda, "facturas": t.facturas, "total": _dinero(t.total), "neto": _dinero(t.neto)}
+    return datos | ({"ruc": t.ruc, "nombre": t.nombre} if t.ruc else {})
+
+
+def crear_app(config: Configuracion) -> FastAPI:
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+    proceso = Proceso()
+    candado = threading.Lock()
+    config.carpeta_datos.mkdir(parents=True, exist_ok=True)
+
+    @contextmanager
+    def almacen():
+        a = Almacen(config.carpeta_datos / "facturas.db")
+        try:
+            yield a
+        finally:
+            a.cerrar()
+
+    permitidos = {f"127.0.0.1:{config.puerto}", f"localhost:{config.puerto}"}
+
+    @app.middleware("http")
+    async def proteger(request: Request, call_next):
+        origen = request.headers.get("origin")
+        if request.headers.get("host") not in permitidos or (origen and origen.removeprefix("http://") not in permitidos):
+            return JSONResponse({"detail": "Solo se admite el acceso desde este equipo."}, 403)
+        respuesta = await call_next(request)
+        respuesta.headers["Content-Security-Policy"] = CSP
+        respuesta.headers["X-Content-Type-Options"] = "nosniff"
+        respuesta.headers["Cache-Control"] = "no-store"
+        return respuesta
+
+    @app.get("/api/estado")
+    def estado() -> dict:
+        existe = config.carpeta_facturas.is_dir()
+        with almacen() as a:
+            facturas, conocidos = a.facturas(), {x.ruta for x in a.archivos()}
+            revisar, proveedores = len(a.archivos("revisar")), a.proveedores()
+        return {
+            "demo": config.demo, "facturas": len(facturas), "revisar": revisar,
+            "nuevos": len(archivos_de(config.carpeta_facturas).keys() - conocidos) if existe else 0,
+            "aviso": None if existe else f"No existe la carpeta {config.carpeta_facturas}",
+            "meses": sorted({f.fecha.isoformat()[:7] for f in facturas}, reverse=True),
+            "proveedores": [{"ruc": p["ruc"], "nombre": p["nombre"]} for p in proveedores],
+            "proceso": asdict(proceso),
+        }
+
+    def _trabajar() -> None:
+        def avance(i: int, n: int, nombre: str) -> None:
+            proceso.actual, proceso.cantidad, proceso.archivo = i, n, nombre
+
+        try:
+            with almacen() as a:
+                resumen = procesar(config.carpeta_facturas, a, avance)
+            proceso.nuevas, proceso.ausentes = resumen.nuevas, tuple(resumen.ausentes)
+        except Exception as error:
+            registro.error("Fallo al procesar (%s)", type(error).__name__)
+            proceso.error = f"No se pudo terminar ({type(error).__name__}). Vuelve a intentarlo."
+        finally:
+            proceso.activo = False
+
+    @app.post("/api/procesar", status_code=202)
+    def iniciar_proceso() -> dict:
+        if not config.carpeta_facturas.is_dir():
+            raise HTTPException(409, f"No existe la carpeta {config.carpeta_facturas}")
+        with candado:
+            if not proceso.activo:
+                proceso.__init__(activo=True)
+                threading.Thread(target=_trabajar, daemon=True).start()
+        return asdict(proceso)
+
+    @app.get("/api/revisar")
+    def revisar() -> list[dict]:
+        with almacen() as a:
+            return [{"archivo": x.ruta, "motivo": x.motivo} for x in a.archivos("revisar")]
+
+    @app.post("/api/buscar")
+    def buscar_facturas(b: Busqueda) -> dict:
+        with almacen() as a:
+            r = buscar(a, b.filtros.filtros())
+        return {
+            "facturas": [_factura(f) for f in r.facturas],
+            "totales": [_total(t) for t in r.totales], "grupos": [_total(t) for t in r.grupos],
+        }
+
+    @app.post("/api/excel")
+    def excel(b: Busqueda) -> Response:
+        filtros = b.filtros.filtros()
+        with almacen() as a:
+            contenido = crear_excel(a, buscar(a, filtros), filtros, b.pregunta)
+        nombre = f"facturas-{datetime.now():%Y-%m-%d-%H%M%S}.xlsx"
+        return Response(contenido, media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="{nombre}"'})
+
+    @app.put("/api/proveedores/{ruc}", status_code=204)
+    def nombre_corto(ruc: str, n: NombreCorto) -> None:
+        with almacen() as a:
+            if not a.poner_nombre_corto(ruc, n.nombre_corto):
+                raise HTTPException(404, "No existe ese proveedor.")
+
+    @app.get("/")
+    def inicio() -> FileResponse:
+        return FileResponse(WEB / "index.html")
+
+    app.mount("/web", StaticFiles(directory=WEB), name="web")
+    return app
