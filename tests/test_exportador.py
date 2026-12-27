@@ -109,3 +109,25 @@ def test_el_alto_de_fila_deja_ver_todo_el_texto(almacen, carpeta):
     lineas = len(hoja["E2"].value) / hoja.column_dimensions["E"].width
     assert hoja.row_dimensions[2].height >= lineas * 11
     assert hoja.row_dimensions[2].height > 60
+
+
+def abrir_con(almacen, columnas, filtros=Filtros()):
+    datos = crear_excel(almacen, buscar(almacen, filtros), filtros, "", columnas)
+    return openpyxl.load_workbook(io.BytesIO(datos))["Facturas"]
+
+
+def test_solo_las_columnas_elegidas(lleno):
+    hoja = abrir_con(lleno, ["numero", "receptor", "total", "neto"], Filtros(numero="F001-0305"))
+    assert [c.value for c in hoja[1]] == ["NRO. DE FACTURA", "EMITIDA A", "IMPORTE TOTAL", "MONTO NETO"]
+    # Sin las columnas de las que dependen, los montos van como valores.
+    assert [c.value for c in hoja[2]] == ["F001-0305", g.RECEPTOR[1], 1003, 882.64]
+
+
+def test_columnas_elegidas_conservan_las_formulas_posibles(lleno):
+    hoja = abrir_con(lleno, ["importe", "igv", "total", "detraccion", "retencion", "neto"], Filtros(numero="F001-0305"))
+    assert [c.value for c in hoja[2]][2:] == ["=A2+B2", "=C2*12%", 0, "=C2-D2-E2"]
+
+
+def test_con_dos_monedas_los_montos_llevan_su_moneda(lleno):
+    assert [c.value for c in abrir_con(lleno, ["numero", "total"])[1]] == ["NRO. DE FACTURA", "MONEDA", "IMPORTE TOTAL"]
+    assert [c.value for c in abrir_con(lleno, ["numero", "fecha"])[1]] == ["NRO. DE FACTURA", "FECHA DE EMISIÓN"]

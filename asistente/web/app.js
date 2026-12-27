@@ -16,8 +16,8 @@ const VACIO = {
 };
 
 let estado = null;
-let bloques = [];
-let ultimo = null; // filtros de la búsqueda más reciente
+// La única búsqueda en pantalla: cada una reemplaza a la anterior.
+const vista = { pregunta: "", filtros: { ...VACIO }, columnas: null, abierto: false, aviso: "", conIA: false, correcciones: {}, datos: null, turno: 0 };
 
 /* Utilidades */
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -134,77 +134,74 @@ function columnasDe(b) {
   // Mientras no se elijan a mano, la moneda aparece solo si hay de las dos.
   return b.columnas ?? RESUMEN.flatMap((k) => (k === "total" && b.datos.totales.length > 1 ? ["moneda", k] : [k]));
 }
+function acciones(b, columnas) {
+  const agrupado = b.filtros.agrupar_por_proveedor;
+  const cambio = `<button class="o" data-agrupar>${agrupado ? "Ver las facturas" : "Total por proveedor"}</button>`;
+  if (agrupado) return `${cambio}<button class="p" data-excel="todas">Descargar Excel</button>`;
+  return `${cambio}<details class="cols"${b.abierto ? " open" : ""}><summary class="o">Columnas (${columnas.length})</summary><div class="pop">
+      <div class="pre"><button class="a" data-c="todas">Todas</button><button class="a" data-c="resumen">Resumen</button></div>
+      <div class="g">${Object.entries(COLUMNAS).map(([k, t]) => `<label><input type="checkbox" value="${k}"${columnas.includes(k) ? " checked" : ""}>${t}</label>`).join("")}</div></div></details>
+    <details class="baj"><summary class="p">Descargar Excel</summary><div class="pop">
+      <button data-excel="todas"><strong>Formato completo</strong><span>Las 16 columnas de siempre</span></button>
+      <button data-excel="vista"${columnas.length ? "" : " disabled"}><strong>Solo las columnas que veo</strong><span>${plural(columnas.length, "columna marcada", "columnas marcadas")} en “Columnas”</span></button></div></details>`;
+}
 function pintar(b) {
   const { facturas, totales, grupos } = b.datos;
+  if (!estado.facturas) {
+    $("res").innerHTML = `<h2>Todavía no hay facturas</h2><p class="suave">Pulsa “Procesar carpeta” para leer tus XML y PDF.</p>`;
+    return;
+  }
   const agrupado = b.filtros.agrupar_por_proveedor;
   const columnas = columnasDe(b);
   const sumas = totales.map((t) => `<span>Total <strong>${MONEDA[t.moneda][1]} ${dinero(t.total)}</strong></span><span>Neto <strong>${MONEDA[t.moneda][1]} ${dinero(t.neto)}</strong></span>`).join("");
-  let resultado = "";
-  if (facturas.length) {
-    const cuerpo = agrupado ? tabla(grupos, Object.keys(GRUPO), GRUPO) : columnas.length ? tabla(facturas, columnas, COLUMNAS, true) : '<p class="titulo-vacio">Marca al menos una columna.</p>';
-    const opciones = agrupado ? '<button class="o" data-detalle>Ver las facturas</button>' : `<details class="cols"${b.abierto ? " open" : ""}><summary class="o">Columnas en pantalla (${columnas.length})</summary><div class="pop">
-      <div class="pre"><button class="a" data-c="todas">Todas</button><button class="a" data-c="resumen">Resumen</button></div>
-      <div class="g">${Object.entries(COLUMNAS).map(([k, t]) => `<label><input type="checkbox" value="${k}"${columnas.includes(k) ? " checked" : ""}>${t}</label>`).join("")}</div></div></details>`;
-    resultado = `<div class="caja" tabindex="0" role="region" aria-label="Resultado">${cuerpo}</div>
-      <div class="acc"><button class="p" data-excel>Descargar Excel</button>${opciones}<span class="suave" data-msg role="status"></span></div>`;
-  }
-  b.el.innerHTML = `${b.aviso ? `<div class="nota">${esc(b.aviso)}</div>` : ""}<h2>${esc(titulo(b))}</h2>
-    <div class="tot">${sumas || "<span>Cambia o quita un filtro para ampliar la búsqueda.</span>"}</div>${menus(b)}${Object.entries(b.correcciones).map(([de, a]) => `<p class="ia">Leí “${esc(de)}” como <strong>${esc(a)}</strong>.</p>`).join("")}${b.conIA && !b.aviso ? '<p class="ia">Interpretado con la IA local. Comprueba que los filtros sean los que querías.</p>' : ""}${resultado}`;
+  const cuerpo = agrupado ? tabla(grupos, Object.keys(GRUPO), GRUPO) : columnas.length ? tabla(facturas, columnas, COLUMNAS, true) : '<p class="titulo-vacio">Marca al menos una columna.</p>';
+  const caja = document.querySelector(".caja");
+  const lugar = [caja?.scrollLeft ?? 0, caja?.scrollTop ?? 0];
+  $("res").innerHTML = `${b.aviso ? `<div class="nota">${esc(b.aviso)}</div>` : ""}<h2>${esc(titulo(b))}</h2>
+    <div class="tot">${sumas || "<span>Cambia o quita un filtro para ampliar la búsqueda.</span>"}</div>${menus(b)}
+    ${Object.entries(b.correcciones).map(([de, a]) => `<p class="ia">Leí “${esc(de)}” como <strong>${esc(a)}</strong>.</p>`).join("")}${b.conIA && !b.aviso ? '<p class="ia">Interpretado con la IA local. Comprueba que los filtros sean los que querías.</p>' : ""}
+    ${facturas.length ? `<div class="acc">${acciones(b, columnas)}<span class="suave" data-msg role="status"></span></div><div class="caja" tabindex="0" role="region" aria-label="Resultado">${cuerpo}</div>` : ""}`;
+  if (b.abierto) document.querySelector(".caja")?.scrollTo(...lugar); // al marcar columnas no se pierde el lugar
 }
-async function actualizar(b, foco) {
-  const turno = (b.turno = (b.turno ?? 0) + 1);
-  b.el.classList.add("ocupado");
+async function actualizar(foco) {
+  const b = vista;
+  const turno = ++b.turno;
+  $("res").classList.add("ocupado");
   try {
     const datos = await json("/api/buscar", { filtros: b.filtros });
     if (turno !== b.turno) return; // ya hay una búsqueda más nueva
     b.datos = datos;
     pintar(b);
-    ultimo = b.filtros;
-    sugerencias();
-    if (foco) b.el.querySelector(foco)?.focus();
+    if (foco) $("res").querySelector(foco)?.focus();
   } catch (e) {
-    if (turno === b.turno) b.el.innerHTML = `<h2>No se pudo buscar</h2><p class="mal">${esc(e.message)}</p>`;
+    if (turno === b.turno) $("res").innerHTML = `<h2>No se pudo buscar</h2><p class="mal">${esc(e.message)}</p>`;
   } finally {
-    if (turno === b.turno) b.el.classList.remove("ocupado");
+    if (turno === b.turno) $("res").classList.remove("ocupado");
   }
 }
-async function nuevaBusqueda(texto, filtros) {
-  document.body.classList.remove("ini");
-  $("hola").hidden = true;
-  const seccion = document.createElement("section");
-  seccion.innerHTML = `<div class="yo">${esc(texto)}</div><div class="re"><p class="suave">Buscando…</p></div>`;
-  $("msgs").append(seccion);
-  const b = { el: seccion.querySelector(".re"), pregunta: texto, filtros: { ...VACIO, ...filtros }, columnas: null, abierto: false, aviso: "", conIA: false, correcciones: {} };
-  bloques.push(b);
-  escuchar(b);
-  reciente(texto, seccion);
-  if (!filtros) {
-    try {
-      const r = await json("/api/interpretar", { pregunta: texto, anteriores: ultimo });
-      b.filtros = { ...VACIO, ...r.filtros };
-      b.aviso = r.aviso ?? "";
-      b.conIA = r.con_ia;
-      b.correcciones = r.correcciones;
-    } catch (e) {
-      b.aviso = `No pude interpretar el texto. ${e.message} Elige lo que buscas con los menús.`;
-    }
+async function buscar(texto) {
+  const turno = ++vista.turno;
+  cerrarFicha();
+  $("res").classList.add("ocupado");
+  const cambios = { pregunta: texto, aviso: "", conIA: false, correcciones: {}, abierto: false };
+  try {
+    const r = await json("/api/interpretar", { pregunta: texto, anteriores: vista.filtros });
+    Object.assign(cambios, { filtros: { ...VACIO, ...r.filtros }, aviso: r.aviso ?? "", conIA: r.con_ia, correcciones: r.correcciones });
+  } catch (e) {
+    cambios.aviso = `No pude interpretar el texto. ${e.message} Elige lo que buscas con los menús.`;
   }
-  await actualizar(b);
-  $("hilo").scrollTop = seccion.offsetTop - $("hilo").offsetTop - 24;
+  if (turno !== vista.turno) return;
+  if (cambios.aviso) cambios.pregunta = ""; // no se entendió: el Excel no debe citarla
+  Object.assign(vista, cambios);
+  await actualizar();
 }
-function reciente(texto, seccion) {
-  $("rec").querySelector("p")?.remove();
-  const boton = document.createElement("button");
-  boton.textContent = boton.title = texto;
-  boton.onclick = () => seccion.scrollIntoView({ block: "start" });
-  $("rec").prepend(boton);
-}
-async function descargar(b, boton) {
-  const mensaje = b.el.querySelector("[data-msg]");
-  boton.disabled = true;
+async function descargar(cuales) {
+  const b = vista;
+  const mensaje = $("res").querySelector("[data-msg]");
+  document.querySelectorAll(".baj[open]").forEach((d) => (d.open = false));
   mensaje.textContent = "Creando el Excel…";
   try {
-    const r = await pedir("/api/excel", { filtros: b.filtros, pregunta: b.pregunta });
+    const r = await pedir("/api/excel", { filtros: b.filtros, pregunta: b.pregunta, ...(cuales === "vista" ? { columnas: columnasDe(b) } : {}) });
     const nombre = r.headers.get("Content-Disposition").match(/filename="(.+)"/)[1];
     const enlace = document.createElement("a");
     enlace.href = URL.createObjectURL(await r.blob());
@@ -215,50 +212,50 @@ async function descargar(b, boton) {
   } catch (e) {
     mensaje.textContent = e.message;
   }
-  boton.disabled = false;
 }
-function escuchar(b) {
-  const cambiar = (cambios, foco) => {
-    b.filtros = { ...b.filtros, ...cambios };
-    b.abierto = false;
-    return actualizar(b, foco);
-  };
-  b.el.addEventListener("change", (e) => {
-    const { k } = e.target.dataset;
-    const v = e.target.value;
-    if (k === "periodo") {
-      if (v === "otro") return;
-      const r = !v ? { desde: null, hasta: null } : v.length === 4 ? { desde: `${v}-01-01`, hasta: `${v}-12-31` } : rangoMes(v);
-      cambiar(r, "[data-k=periodo]");
-    } else if (k) {
-      cambiar({ [k]: !v ? null : k === "con_detraccion" ? v === "true" : v }, `[data-k=${k}]`);
-    } else if (e.target.type === "checkbox") {
-      const antes = columnasDe(b);
-      b.columnas = Object.keys(COLUMNAS).filter((c) => (c === v ? e.target.checked : antes.includes(c)));
-      b.abierto = true;
-      pintar(b);
-      b.el.querySelector(`[value=${v}]`).focus();
-    }
-  });
-  b.el.addEventListener("submit", (e) => {
-    e.preventDefault();
-    cambiar(Object.fromEntries([...new FormData(e.target)].map(([k, v]) => [k, v.trim() || null])), ".mas summary");
-  });
-  b.el.addEventListener("click", (e) => {
-    const t = e.target;
-    const fila = t.closest("[data-f]");
-    if (fila) ficha(b, Number(fila.dataset.f), fila);
-    else if (t.matches("[data-excel]")) descargar(b, t);
-    else if (t.matches("[data-limpiar]")) cambiar(VACIO, "[data-k=periodo]");
-    else if (t.matches("[data-detalle]")) cambiar({ agrupar_por_proveedor: false }, "[data-excel]");
-    else if (t.dataset.c) {
-      b.columnas = t.dataset.c === "todas" ? Object.keys(COLUMNAS) : null;
-      b.abierto = true;
-      pintar(b);
-      b.el.querySelector(".cols summary").focus();
-    }
-  });
+function cambiar(cambios, foco) {
+  Object.assign(vista, { filtros: { ...vista.filtros, ...cambios }, abierto: false, aviso: "" });
+  cerrarFicha();
+  return actualizar(foco);
 }
+$("res").addEventListener("change", (e) => {
+  const { k } = e.target.dataset;
+  const v = e.target.value;
+  if (k === "periodo") {
+    if (v === "otro") return;
+    const r = !v ? { desde: null, hasta: null } : v.length === 4 ? { desde: `${v}-01-01`, hasta: `${v}-12-31` } : rangoMes(v);
+    cambiar(r, "[data-k=periodo]");
+  } else if (k) {
+    cambiar({ [k]: !v ? null : k === "con_detraccion" ? v === "true" : v }, `[data-k=${k}]`);
+  } else if (e.target.type === "checkbox") {
+    const antes = columnasDe(vista);
+    vista.columnas = Object.keys(COLUMNAS).filter((c) => (c === v ? e.target.checked : antes.includes(c)));
+    vista.abierto = true;
+    pintar(vista);
+    $("res").querySelector(`[value=${v}]`).focus();
+  }
+});
+$("res").addEventListener("submit", (e) => {
+  e.preventDefault();
+  cambiar(Object.fromEntries([...new FormData(e.target)].map(([k, v]) => [k, v.trim() || null])), ".mas summary");
+});
+$("res").addEventListener("click", (e) => {
+  const t = e.target.closest("button") ?? e.target;
+  const fila = t.closest("[data-f]");
+  if (fila) ficha(vista, Number(fila.dataset.f), fila);
+  else if (t.matches("[data-excel]")) descargar(t.dataset.excel);
+  else if (t.matches("[data-limpiar]")) {
+    vista.pregunta = $("q").value = "";
+    Object.assign(vista, { conIA: false, correcciones: {} });
+    cambiar(VACIO, "[data-k=periodo]");
+  } else if (t.matches("[data-agrupar]")) cambiar({ agrupar_por_proveedor: !vista.filtros.agrupar_por_proveedor }, "[data-agrupar]");
+  else if (t.dataset.c) {
+    vista.columnas = t.dataset.c === "todas" ? Object.keys(COLUMNAS) : null;
+    vista.abierto = true;
+    pintar(vista);
+    $("res").querySelector(".cols summary").focus();
+  }
+});
 
 /* Detalle de una factura */
 function ficha(b, id, fila) {
@@ -304,46 +301,59 @@ function dialogo(t, html) {
   $("d").showModal();
 }
 
-/* Carpeta y estado */
+/* Documentos apartados */
+function lista(documentos) {
+  return `<ul class="docs">${documentos.map((x) => `<li><div><strong>${esc(x.archivo)}</strong><p>${esc(x.motivo)}</p></div>${/\.pdf$/i.test(x.archivo) ? `<a class="o" href="/api/revisar/pdf?archivo=${encodeURIComponent(x.archivo)}" target="_blank" rel="noopener" aria-label="Ver el PDF ${esc(x.archivo)}">Ver el PDF</a>` : ""}</li>`).join("")}</ul>`;
+}
+async function pintarApartados() {
+  let todos;
+  try {
+    todos = await json("/api/revisar");
+  } catch (e) {
+    $("revisar").innerHTML = $("otros").innerHTML = `<h2>No se pudo cargar</h2><p class="mal">${esc(e.message)}</p>`;
+    return;
+  }
+  const sinUsar = todos.filter((x) => !x.usada && !x.ajeno);
+  const distintos = todos.filter((x) => x.usada);
+  const ajenos = todos.filter((x) => x.ajeno);
+  $("revisar").innerHTML = !sinUsar.length && !distintos.length
+    ? '<h2>No hay facturas por revisar</h2><p class="suave">Todas las que se encontraron se pudieron usar.</p>'
+    : `${sinUsar.length ? `<h2>${plural(sinUsar.length, "factura no se pudo usar", "facturas no se pudieron usar")}</h2><p class="suave">No aparecen en los resultados ni en los totales. Corrige o reemplaza el archivo y vuelve a procesar la carpeta.</p>${lista(sinUsar)}` : ""}
+      ${distintos.length ? `<h2>${plural(distintos.length, "PDF no coincide con su XML", "PDF no coinciden con su XML")}</h2><p class="suave">La factura sí aparece, con los datos del XML.</p>${lista(distintos)}` : ""}`;
+  $("otros").innerHTML = ajenos.length
+    ? `<h2>${plural(ajenos.length, "documento no es factura", "documentos no son facturas")}</h2><p class="suave">No entran en los resultados ni en los totales. No tienes que hacer nada.</p>${lista(ajenos)}`
+    : '<h2>Todos los documentos son facturas</h2><p class="suave">Aquí aparecen las notas de crédito, los recibos y otros documentos que encuentre en la carpeta.</p>';
+}
+
+/* Secciones, carpeta y estado */
+const SECCIONES = ["facturas", "revisar", "otros"];
+function mostrarSeccion() {
+  const actual = SECCIONES.includes(location.hash.slice(1)) ? location.hash.slice(1) : "facturas";
+  for (const x of SECCIONES) {
+    $(x).hidden = x !== actual;
+    const enlace = document.querySelector(`nav a[href="#${x}"]`);
+    if (x === actual) enlace.setAttribute("aria-current", "page");
+    else enlace.removeAttribute("aria-current");
+  }
+  if (actual !== "facturas") cerrarFicha();
+  $("main").scrollTop = 0;
+}
 function pintarEstado() {
   const { proceso: p } = estado;
+  const n = (v) => v.toLocaleString("en-US");
   $("aviso").hidden = !(estado.aviso || estado.demo);
   $("aviso").textContent = estado.aviso ?? "Demostración con facturas ficticias.";
-  $("est").innerHTML = p.activo
-    ? `<b>Leyendo ${p.actual} de ${p.cantidad}</b><span class="suave">${esc(p.archivo)}</span>`
-    : `<b>${plural(estado.facturas, "factura leída", "facturas leídas")}</b>${p.error ? `<span class="mal">${esc(p.error)}</span>` : ""}`;
+  $("nfac").textContent = n(estado.facturas);
+  $("nrev").textContent = n(estado.revisar);
+  $("naje").textContent = n(estado.ajenos);
+  $("est").innerHTML = p.activo ? `<b>Leyendo ${p.actual} de ${p.cantidad}</b><span class="suave">${esc(p.archivo)}</span>` : p.error ? `<span class="mal">${esc(p.error)}</span>` : "";
   $("bar").hidden = !p.activo;
   $("bar").max = p.cantidad || 1;
   $("bar").value = p.actual;
-  $("rev").hidden = !estado.revisar;
-  $("rev").textContent = `Revisar ${plural(estado.revisar, "factura", "facturas")}`;
-  $("aje").hidden = !estado.ajenos;
-  $("aje").textContent = plural(estado.ajenos, "documento no es factura", "documentos no son facturas");
   $("aus").hidden = !p.ausentes.length;
   $("aus").textContent = `${plural(p.ausentes.length, "archivo ya no está", "archivos ya no están")}`;
   $("proc").disabled = p.activo || Boolean(estado.aviso);
   $("proc").textContent = p.activo ? "Procesando…" : estado.nuevos ? `Procesar ${plural(estado.nuevos, "nuevo", "nuevos")}` : "Procesar carpeta";
-  $("sub").textContent = estado.facturas ? "Escríbelo con tus palabras y descárgalo en Excel." : "Primero procesa la carpeta para leer tus facturas.";
-  if (!bloques.length) $("rec").innerHTML = "<p>Aquí verás lo que busques.</p>";
-}
-function sugerencias() {
-  const inicio = document.body.classList.contains("ini");
-  const lista = [];
-  if (inicio && estado.facturas) {
-    const mes = estado.meses[0];
-    lista.push([`Facturas de ${nombreMes(mes)}`, rangoMes(mes)], ["Total por proveedor", { agrupar_por_proveedor: true }], ["Facturas en dólares", { moneda: "USD" }], ["Facturas con detracción", { con_detraccion: true }]);
-  } else if (!inicio && ultimo) {
-    if (ultimo.moneda !== "USD") lista.push(["Solo en dólares", { ...ultimo, moneda: "USD" }]);
-    if (ultimo.moneda !== "PEN") lista.push(["Solo en soles", { ...ultimo, moneda: "PEN" }]);
-    if (!ultimo.agrupar_por_proveedor) lista.push(["Total por proveedor", { ...ultimo, agrupar_por_proveedor: true }]);
-  }
-  $("sug").replaceChildren(...lista.map(([texto, filtros]) => {
-    const boton = document.createElement("button");
-    boton.className = "o";
-    boton.textContent = texto;
-    boton.onclick = () => nuevaBusqueda(texto, filtros);
-    return boton;
-  }));
 }
 async function leerEstado() {
   try {
@@ -354,15 +364,10 @@ async function leerEstado() {
     return false;
   }
   pintarEstado();
-  sugerencias();
   return true;
 }
 async function refrescar() {
-  await leerEstado();
-  const previo = ultimo;
-  await Promise.all(bloques.map((b) => actualizar(b)));
-  ultimo = previo;
-  sugerencias();
+  if (await leerEstado()) await Promise.all([actualizar(), pintarApartados()]);
 }
 async function seguirProceso() {
   while ((await leerEstado()) && estado.proceso.activo) await new Promise((r) => setTimeout(r, 400));
@@ -378,43 +383,25 @@ $("proc").onclick = async () => {
   }
   await seguirProceso();
 };
-const grupo = (t, p, l) => (l.length ? `<h3>${t}</h3><p>${p}</p><ul class="lista">${l.map((x) => `<li><strong>${esc(x.archivo)}</strong><br>${esc(x.motivo)}</li>`).join("")}</ul>` : "");
-async function mostrarApartados(titulo, contenido) {
-  try {
-    dialogo(titulo, contenido(await json("/api/revisar")));
-  } catch (e) {
-    dialogo(titulo, `<p>${esc(e.message)}</p>`);
-  }
-}
-$("rev").onclick = () => mostrarApartados("Facturas por revisar", (lista) =>
-  grupo("No se usan", "No aparecen en los resultados ni en los totales. Corrige o reemplaza el archivo y vuelve a procesar la carpeta.", lista.filter((x) => !x.usada && !x.ajeno)) +
-  grupo("El PDF no coincide con el XML", "La factura sí aparece, con los datos del XML.", lista.filter((x) => x.usada)));
-$("aje").onclick = () => mostrarApartados("No son facturas", (lista) =>
-  grupo("Documentos apartados", "No entran en los resultados ni en los totales. No tienes que hacer nada.", lista.filter((x) => x.ajeno)));
 $("aus").onclick = () => dialogo("Archivos que ya no están", `<p>Sus facturas se conservan en la aplicación.</p><ul class="lista">${estado.proceso.ausentes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`);
-$("nueva").onclick = () => {
-  document.body.classList.add("ini");
-  $("hola").hidden = false;
-  $("msgs").replaceChildren();
-  $("rec").replaceChildren();
-  $("fic").hidden = true;
-  bloques = [];
-  ultimo = null;
-  pintarEstado();
-  sugerencias();
-  $("q").focus();
-};
 $("f").onsubmit = (e) => {
   e.preventDefault();
   const texto = $("q").value.trim();
-  if (!texto || !estado) return;
-  $("q").value = "";
-  nuevaBusqueda(texto);
+  if (texto && estado) buscar(texto);
 };
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !$("fic").hidden && !$("d").open) cerrarFicha();
+  if (e.key !== "Escape" || $("d").open) return;
+  const abierto = document.querySelector("details[open]");
+  if (abierto) {
+    abierto.open = vista.abierto = false;
+    abierto.querySelector("summary").focus();
+  } else if (!$("fic").hidden) cerrarFicha();
 });
 document.addEventListener("click", (e) => {
-  document.querySelectorAll("details[open]").forEach((d) => { if (!d.contains(e.target) && e.target.isConnected) d.open = false; });
+  document.querySelectorAll("details[open]").forEach((d) => {
+    if (e.target.isConnected && !d.contains(e.target)) d.open = vista.abierto = false;
+  });
 });
-leerEstado().then((ok) => { if (ok && estado.proceso.activo) seguirProceso(); });
+window.addEventListener("hashchange", mostrarSeccion);
+mostrarSeccion();
+refrescar().then(() => { if (estado?.proceso.activo) seguirProceso(); });

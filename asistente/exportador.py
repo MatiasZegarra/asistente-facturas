@@ -15,6 +15,11 @@ CABECERAS = (
     "IMPORTE TOTAL", "DETRACCIÓN (12%)", "RETENCIÓN", "MONTO NETO", "ESTATUS", "FECHA DE PAGO", "COMENTARIOS",
     "EMITIDA A",
 )
+CLAVES = (
+    "numero", "fecha", "nombre", "ruc", "concepto", "moneda", "importe", "igv", "total", "detraccion", "retencion", "neto",
+    "estatus", "fecha_pago", "comentarios", "receptor",
+)
+MONTOS = {"importe", "igv", "total", "detraccion", "retencion", "neto"}
 ANCHOS = (14, 12, 24, 13, 40, 10, 13, 12, 13, 13, 12, 13, 12, 12, 40, 28)
 RESALTADAS = {"MONTO NETO", "FECHA DE PAGO"}
 MONEDA_EXCEL = {"USD": "DÓLARES", "PEN": "SOLES"}
@@ -37,7 +42,11 @@ def _alto(*celdas: tuple[str, int]) -> float:
     return min(409, max(21.6, 11.5 * lineas + 6))
 
 
-def crear_excel(almacen: Almacen, resultado: Resultado, filtros: Filtros, pregunta: str) -> bytes:
+def crear_excel(almacen: Almacen, resultado: Resultado, filtros: Filtros, pregunta: str, columnas: list[str] | None = None) -> bytes:
+    """Sin `columnas` se usa el formato completo de trabajo."""
+    elegidas = list(columnas or CLAVES)
+    if MONTOS & set(elegidas) and "moneda" not in elegidas and len({f.moneda for f in resultado.facturas}) > 1:
+        elegidas.insert(next(i for i, k in enumerate(elegidas) if k in MONTOS), "moneda")  # sin ella los montos se confundirían
     salida = io.BytesIO()
     libro = xlsxwriter.Workbook(salida, {"in_memory": True, "excel_2023_theme": True})
     # La letra va ligada al tema, como en Excel: si falta, cada programa usa su equivalente.
@@ -56,35 +65,51 @@ def crear_excel(almacen: Almacen, resultado: Resultado, filtros: Filtros, pregun
     hoja.hide_gridlines(2)
     hoja.freeze_panes(1, 1)
     hoja.set_row(0, 28)
-    for c, (texto, ancho) in enumerate(zip(CABECERAS, ANCHOS)):
+    datos_columna = {k: (texto, ancho) for k, texto, ancho in zip(CLAVES, CABECERAS, ANCHOS)}
+    letra = {k: chr(ord("A") + c) for c, k in enumerate(elegidas)}
+    for c, k in enumerate(elegidas):
+        texto, ancho = datos_columna[k]
         hoja.set_column(c, c, ancho)
         hoja.write_string(0, c, texto, f_resaltado if texto in RESALTADAS else f_titulo)
     for i, f in enumerate(resultado.facturas, 1):
         n = i + 1  # número de fila en Excel
-        hoja.set_row(i, _alto((f.nombre, ANCHOS[2]), (f.concepto, ANCHOS[4]), (f.receptor, ANCHOS[15])))
-        hoja.write_string(i, 0, f.numero, f_centro)
-        hoja.write_datetime(i, 1, datetime.combine(f.fecha, datetime.min.time()), f_fecha)
-        hoja.write_string(i, 2, f.nombre, f_nombre)
-        hoja.write_number(i, 3, int(f.ruc), f_entero)
-        hoja.write_string(i, 4, f.concepto, f_texto)
-        hoja.write_string(i, 5, MONEDA_EXCEL[f.moneda], f_texto)
-        hoja.write_number(i, 6, float(f.importe), f_monto)
-        hoja.write_number(i, 7, float(f.igv), f_monto)
-        if f.importe + f.igv == f.total:
-            hoja.write_formula(i, 8, f"=G{n}+H{n}", f_monto, float(f.total))
-        else:  # diferencia de redondeo del emisor: vale el total del XML
-            hoja.write_number(i, 8, float(f.total), f_monto)
-        if f.pct_detraccion:
-            hoja.write_formula(i, 9, f"=I{n}*{_porcentaje(f.pct_detraccion)}", f_monto, float(f.detraccion))
-        else:
-            hoja.write_number(i, 9, 0, f_monto)
-        hoja.write_number(i, 10, 0, f_monto)
-        hoja.write_formula(i, 11, f"=I{n}-J{n}-K{n}", f_monto, float(f.neto))
-        for c in (12, 13, 14):
-            hoja.write_blank(i, c, None, f_fecha if c == 13 else f_centro)
-        hoja.write_string(i, 15, f.receptor, f_nombre)
+
+        def monto(c: int, valor: Decimal, formula: str = "", usa: tuple[str, ...] = ()) -> None:
+            """Fórmula si están las columnas de las que depende; si no, el valor."""
+            if formula and all(k in letra for k in usa):
+                hoja.write_formula(i, c, "=" + formula.format(**{k: f"{letra[k]}{n}" for k in usa}), f_monto, float(valor))
+            else:
+                hoja.write_number(i, c, float(valor), f_monto)
+
+        largos = {"nombre": f.nombre, "concepto": f.concepto, "receptor": f.receptor}
+        hoja.set_row(i, _alto(*((texto, datos_columna[k][1]) for k, texto in largos.items() if k in letra), ("", 10)))
+        for c, k in enumerate(elegidas):
+            if k == "numero":
+                hoja.write_string(i, c, f.numero, f_centro)
+            elif k == "fecha":
+                hoja.write_datetime(i, c, datetime.combine(f.fecha, datetime.min.time()), f_fecha)
+            elif k in ("nombre", "receptor"):
+                hoja.write_string(i, c, largos[k], f_nombre)
+            elif k == "ruc":
+                hoja.write_number(i, c, int(f.ruc), f_entero)
+            elif k == "concepto":
+                hoja.write_string(i, c, f.concepto, f_texto)
+            elif k == "moneda":
+                hoja.write_string(i, c, MONEDA_EXCEL[f.moneda], f_texto)
+            elif k in ("importe", "igv"):
+                monto(c, getattr(f, k))
+            elif k == "total":  # con diferencia de redondeo del emisor vale el total del XML
+                monto(c, f.total, "{importe}+{igv}" if f.importe + f.igv == f.total else "", ("importe", "igv"))
+            elif k == "detraccion":
+                monto(c, f.detraccion, f"{{total}}*{_porcentaje(f.pct_detraccion)}" if f.pct_detraccion else "", ("total",))
+            elif k == "retencion":
+                monto(c, Decimal(0))
+            elif k == "neto":
+                monto(c, f.neto, "{total}-{detraccion}-{retencion}", ("total", "detraccion", "retencion"))
+            else:
+                hoja.write_blank(i, c, None, f_fecha if k == "fecha_pago" else f_centro)
     ultima = len(resultado.facturas) + 1
-    hoja.autofilter(0, 0, ultima - 1, len(CABECERAS) - 1)
+    hoja.autofilter(0, 0, ultima - 1, len(elegidas) - 1)
 
     if filtros.agrupar_por_proveedor:
         hoja = libro.add_worksheet("Totales")

@@ -142,3 +142,26 @@ def test_el_excel_no_cuenta_lo_que_no_es_factura(cliente):
 def test_la_busqueda_dice_a_quien_se_emite(cliente):
     procesar(cliente)
     assert {f["receptor"] for f in buscar(cliente).json()["facturas"]} == {g.RECEPTOR[1]}
+
+
+def test_excel_con_las_columnas_de_la_pantalla(cliente):
+    procesar(cliente)
+
+    def titulos(**datos):
+        r = cliente.post("/api/excel", json={"filtros": {"moneda": "PEN"}, **datos})
+        return [c.value for c in openpyxl.load_workbook(io.BytesIO(r.content))["Facturas"][1]]
+
+    assert titulos(columnas=["numero", "nombre"]) == ["NRO. DE FACTURA", "RAZÓN SOCIAL"]
+    assert len(titulos()) == 16
+    for malas in (["otra"], [], ["numero", "numero"]):
+        assert cliente.post("/api/excel", json={"filtros": {}, "columnas": malas}).status_code == 422
+
+
+def test_ver_el_pdf_de_un_documento_apartado(cliente, tmp_path):
+    procesar(cliente)
+    pdf = lambda ruta: cliente.get("/api/revisar/pdf", params={"archivo": ruta})
+    assert pdf("diseno-desconocido.pdf").content.startswith(b"%PDF")
+    assert pdf("constancia-de-pago.pdf").status_code == 200
+    (tmp_path / "secreto.pdf").write_bytes(b"%PDF")
+    for ruta in ("danado.xml", "../secreto.pdf", str(tmp_path / "secreto.pdf"), "no-existe.pdf"):
+        assert pdf(ruta).status_code == 404, ruta

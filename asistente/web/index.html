@@ -8,34 +8,32 @@
 <link rel="stylesheet" href="/web/estilos.css">
 <script src="/web/app.js" defer></script>
 </head>
-<body class="ini">
+<body>
 <aside id="rail">
   <h1>Asistente de facturas</h1>
-  <button class="p" id="nueva">Nueva búsqueda</button>
-  <h2>Búsquedas recientes</h2>
-  <div id="rec"></div>
+  <nav aria-label="Secciones">
+    <a href="#facturas">Facturas <span id="nfac"></span></a>
+    <a href="#revisar">Por revisar <span id="nrev"></span></a>
+    <a href="#otros">No son facturas <span id="naje"></span></a>
+  </nav>
   <div class="car">
     <div id="est" role="status"></div>
-    <button class="a" id="rev" hidden></button>
-    <button class="a" id="aje" hidden></button>
-    <button class="a" id="aus" hidden></button>
     <progress id="bar" aria-label="Avance de lectura" hidden></progress>
+    <button class="a" id="aus" hidden></button>
     <button class="o" id="proc">Procesar carpeta</button>
   </div>
 </aside>
 <main id="main">
   <div class="aviso" id="aviso" hidden></div>
-  <div id="hilo">
-    <div id="hola"><h2>¿Qué facturas buscas?</h2><p id="sub"></p></div>
-    <div id="msgs" aria-live="polite"></div>
-  </div>
-  <div id="pie">
-    <div class="sug" id="sug"></div>
+  <section id="facturas" class="pag" aria-label="Facturas" hidden>
     <form class="comp" id="f">
       <input id="q" aria-label="Escribe qué facturas buscas" placeholder="Ej.: facturas de noviembre en dólares" autocomplete="off" maxlength="500">
       <button class="p">Buscar</button>
     </form>
-  </div>
+    <div id="res" aria-live="polite"></div>
+  </section>
+  <section id="revisar" class="pag" aria-label="Por revisar" hidden></section>
+  <section id="otros" class="pag" aria-label="No son facturas" hidden></section>
 </main>
 <aside id="fic" aria-label="Detalle de la factura" hidden></aside>
 <dialog id="d" aria-labelledby="dt"><h2 id="dt"></h2><div id="db"></div><form method="dialog"><button class="p">Cerrar</button></form></dialog>

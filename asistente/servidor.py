@@ -11,12 +11,12 @@ from typing import Annotated, Literal
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .almacen import Almacen, Archivo, FacturaGuardada
 from .configuracion import Configuracion
 from .consultas import Filtros, Total, buscar
-from .exportador import crear_excel
+from .exportador import CLAVES, crear_excel
 from .interprete import Interprete
 from .procesador import archivos_de, procesar
 
@@ -49,6 +49,17 @@ class FiltrosEntrada(BaseModel):
 class Busqueda(BaseModel):
     filtros: FiltrosEntrada
     pregunta: Annotated[str, Field(max_length=500)] = ""
+
+
+class Descarga(Busqueda):
+    columnas: Annotated[list[Literal[*CLAVES]], Field(min_length=1, max_length=len(CLAVES))] | None = None  # None: todas
+
+    @field_validator("columnas")
+    @classmethod
+    def sin_repetir(cls, columnas):
+        if columnas and len(set(columnas)) < len(columnas):
+            raise ValueError("Hay columnas repetidas.")
+        return columnas
 
 
 class Pregunta(BaseModel):
@@ -88,7 +99,7 @@ def _factura(f: FacturaGuardada, pdf: str | None = None, diferencia: str | None 
 
 def _por_revisar(a: Almacen) -> list[Archivo]:
     """Los que no se usan y los PDF que no coinciden con su XML."""
-    return [x for x in a.archivos() if x.motivo]
+    return [x for x in a.archivos() if x.motivo and not x.por_releer]
 
 
 def _total(t: Total) -> dict:
@@ -179,15 +190,22 @@ def crear_app(config: Configuracion) -> FastAPI:
             "totales": [_total(t) for t in r.totales], "grupos": [_total(t) for t in r.grupos],
         }
 
-    @app.get("/api/facturas/{factura_id}/pdf")
-    def ver_pdf(factura_id: int) -> FileResponse:
-        with almacen() as a:
-            relativa = a.pdfs().get(factura_id, (None,))[0]
+    def enviar_pdf(relativa: str | None) -> FileResponse:
         carpeta = config.carpeta_facturas.resolve()
         ruta = (carpeta / relativa).resolve() if relativa else None
         if ruta is None or not ruta.is_relative_to(carpeta) or not ruta.is_file():
-            raise HTTPException(404, "No encontré el PDF de esa factura. Vuelve a procesar la carpeta.")
+            raise HTTPException(404, "No encontré ese PDF. Vuelve a procesar la carpeta.")
         return FileResponse(ruta, media_type="application/pdf", filename=ruta.name, content_disposition_type="inline")
+
+    @app.get("/api/facturas/{factura_id}/pdf")
+    def ver_pdf(factura_id: int) -> FileResponse:
+        with almacen() as a:
+            return enviar_pdf(a.pdfs().get(factura_id, (None,))[0])
+
+    @app.get("/api/revisar/pdf")
+    def ver_pdf_apartado(archivo: str) -> FileResponse:
+        with almacen() as a:  # solo se abren archivos que la aplicación ya conoce
+            return enviar_pdf(next((x.ruta for x in _por_revisar(a) if x.ruta == archivo and x.tipo == "PDF"), None))
 
     @app.post("/api/interpretar")
     def interpretar(p: Pregunta) -> dict:
@@ -198,10 +216,10 @@ def crear_app(config: Configuracion) -> FastAPI:
         return {"filtros": FiltrosEntrada(**asdict(r.filtros)).model_dump(mode="json"), "aviso": r.aviso, "con_ia": r.con_ia, "correcciones": r.correcciones}
 
     @app.post("/api/excel")
-    def excel(b: Busqueda) -> Response:
+    def excel(b: Descarga) -> Response:
         filtros = b.filtros.filtros()
         with almacen() as a:
-            contenido = crear_excel(a, buscar(a, filtros), filtros, b.pregunta)
+            contenido = crear_excel(a, buscar(a, filtros), filtros, b.pregunta, None if filtros.agrupar_por_proveedor else b.columnas)
         nombre = f"facturas-{datetime.now():%Y-%m-%d-%H%M%S}.xlsx"
         return Response(contenido, media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="{nombre}"'})
 

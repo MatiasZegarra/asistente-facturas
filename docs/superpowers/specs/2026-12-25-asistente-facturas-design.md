@@ -18,8 +18,8 @@ Buscar facturas electrónicas de SUNAT escribiendo con palabras propias y descar
 | Facturas consultables | Solo las de la carpeta |
 | Fuente de los datos | XML; PDF como respaldo |
 | Montos y filtros | Código y SQLite, nunca la IA |
-| Pantalla | Asistente (`docs/maquetas/asistente.html`), con resumen de 6 columnas |
-| Excel | Siempre las 15 columnas y, al final, "Emitida a" (añadida el 2026-12-26) |
+| Pantalla | Secciones en la barra lateral (opción A de `docs/maquetas/barra-lateral.html`, 2026-12-27), con resumen de 7 columnas |
+| Excel | Formato completo: las 15 columnas y, al final, "Emitida a". Opcional: solo las columnas de la pantalla |
 | Detracción | Con decimales, en la moneda de la factura |
 | Desarrollo | Mac con facturas ficticias; uso real en Windows |
 | Código | Repositorio privado; público como portafolio después de revisarlo |
@@ -107,7 +107,7 @@ El modelo recibe la pregunta, la fecha de hoy y la lista de proveedores, y devue
 - La pantalla muestra lo que entendió, y se puede corregir con menús sin volver a usar la IA.
 - Las preguntas de seguimiento ("solo en dólares") parten de los filtros anteriores.
 - Los totales van siempre separados por moneda.
-- Las búsquedas sugeridas no usan IA.
+- Los menús y "Total por proveedor" no usan IA.
 - Si la IA no responde, o su respuesta no es válida, se avisa y se ofrecen los menús.
 - Si se pregunta por pagos pendientes, se explica que esa información no está en la aplicación.
 
@@ -115,11 +115,17 @@ El modelo tendrá entre 3 y 4 mil millones de parámetros. Se elegirá midiendo 
 
 ## 8. Pantalla
 
-La referencia es `docs/maquetas/asistente.html`: pregunta central, conversación, menús de "Entendí", tabla, panel de detalle con el cálculo del monto neto y estado de la carpeta. La tabla muestra número, fecha, razón social, concepto, total y neto. Se pueden cambiar las columnas en pantalla; eso no afecta al Excel.
+La referencia es la opción A de `docs/maquetas/barra-lateral.html`. La barra lateral tiene tres secciones con su cantidad y el botón para procesar la carpeta:
+
+- **Facturas:** buscador arriba, menús, una sola tabla y panel de detalle con el cálculo del monto neto. Cada búsqueda reemplaza a la anterior y puede partir de ella. La tabla muestra número, fecha, razón social, emitida a, concepto, total y neto; las columnas se pueden cambiar.
+- **Por revisar:** facturas que no se pudieron usar y PDF que no coinciden con su XML, con su motivo.
+- **No son facturas:** notas de crédito, recibos y otros documentos. No requieren ninguna acción.
+
+No hay historial: las búsquedas no son conversaciones.
 
 ## 9. Excel
 
-- **Hoja "Facturas":** las 15 columnas en el orden actual, con fórmulas en total, detracción y monto neto.
+- **Hoja "Facturas":** el formato completo, o solo las columnas elegidas en pantalla. Total, detracción y monto neto llevan fórmula si están las columnas de las que dependen. Si hay dos monedas y algún monto, siempre se incluye la moneda.
 - **Hoja "Búsqueda":** pregunta, filtros, fecha y número de documentos sin revisar.
 - **Hoja "Totales":** solo si se pidió agrupar por proveedor.
 - Cada descarga crea un archivo nuevo. El Excel original no se modifica.
@@ -163,4 +169,6 @@ El repositorio incluye solo facturas ficticias y un diseño de PDF de ejemplo. L
 
 ## 15. Fase 2
 
-Búsqueda por significado en los conceptos, con embeddings locales. Encontraría las facturas candidatas; los montos seguirían saliendo de SQLite.
+Búsqueda por significado en los conceptos, con embeddings locales. Encontraría las facturas candidatas; los montos seguirían saliendo de SQLite. Los resultados parecidos irían en el buscador de Facturas, separados de los exactos.
+
+Si se añaden conversaciones guardadas, tendrían su propia sección, "Asistente", en la barra lateral.
