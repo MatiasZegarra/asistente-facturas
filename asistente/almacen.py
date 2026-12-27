@@ -54,6 +54,9 @@ class FacturaGuardada(Factura):
         return self.nombre_corto or self.razon_legal
 
 
+PENDIENTE = "Pendiente de volver a leer."
+
+
 @dataclass(frozen=True)
 class Archivo:
     """`motivo` explica por qué hay que revisarlo o, en un PDF leído, en qué no coincide con su XML."""
@@ -66,9 +69,14 @@ class Archivo:
     factura_id: int | None
 
     @property
+    def por_releer(self) -> bool:
+        """Su factura sigue siendo válida mientras se vuelve a leer con una versión nueva del lector."""
+        return self.estado == "revisar" and self.factura_id is not None
+
+    @property
     def ajeno(self) -> bool:
         """Es otro tipo de documento: está bien fuera y no hay que revisarlo."""
-        return self.estado == "revisar" and (self.motivo or "").startswith(NoEsFactura.PREFIJO)
+        return self.estado == "revisar" and self.factura_id is None and (self.motivo or "").startswith(NoEsFactura.PREFIJO)
 
 
 class Almacen:
@@ -156,6 +164,19 @@ class Almacen:
         )
         return cursor.lastrowid
 
+    def reemplazar_factura(self, factura_id: int, f: Factura, archivo: str) -> int:
+        """Cambia los datos de una factura por los de una nueva lectura."""
+        if f.razon_legal != f"Proveedor con RUC {f.ruc}":  # sin XML, vale el nombre de la última lectura
+            self._db.execute(
+                "UPDATE proveedores SET razon_legal = ? WHERE ruc = ? AND NOT EXISTS "
+                "(SELECT 1 FROM facturas WHERE facturas.ruc = proveedores.ruc AND origen = 'XML')", (f.razon_legal, f.ruc)
+            )
+        vinculados = [r[0] for r in self._db.execute("SELECT ruta FROM archivos WHERE factura_id = ?", (factura_id,))]
+        self._db.execute("DELETE FROM facturas WHERE id = ?", (factura_id,))
+        nueva = self.guardar_factura(f, archivo)
+        self._db.executemany("UPDATE archivos SET factura_id = ? WHERE ruta = ?", [(nueva, ruta) for ruta in vinculados])
+        return nueva
+
     def poner_receptor(self, factura_id: int, receptor: str) -> None:
         self._db.execute("UPDATE facturas SET receptor = ? WHERE id = ?", (receptor, factura_id))
 
@@ -168,7 +189,7 @@ class Almacen:
 
     def sin_leer(self) -> list[Archivo]:
         """Facturas, o posibles facturas, que no se pudieron usar."""
-        return [a for a in self.archivos("revisar") if not a.ajeno]
+        return [a for a in self.archivos("revisar") if not a.ajeno and not a.por_releer]
 
     def guardar_archivo(self, a: Archivo) -> None:
         self._db.execute(
@@ -181,10 +202,14 @@ class Almacen:
     def olvidar_archivo(self, ruta: str) -> None:
         self._db.execute("DELETE FROM archivos WHERE ruta = ?", (ruta,))
 
+    def volver_a_leer(self, archivo: Archivo) -> None:
+        """Conserva su factura, si la tiene, hasta terminar de leerlo."""
+        self._db.execute("UPDATE archivos SET estado = 'revisar', motivo = ? WHERE ruta = ?", (PENDIENTE, archivo.ruta))
+
     def liberar_factura(self, factura_id: int) -> None:
         """Quita una factura cuyo archivo cambió; sus demás archivos se volverán a leer."""
         self._db.execute(
-            "UPDATE archivos SET estado = 'revisar', motivo = 'Pendiente de volver a leer.' WHERE factura_id = ?", (factura_id,)
+            "UPDATE archivos SET estado = 'revisar', motivo = ? WHERE factura_id = ?", (PENDIENTE, factura_id)
         )
         self._db.execute("DELETE FROM facturas WHERE id = ?", (factura_id,))
 

@@ -17,21 +17,26 @@ PAGINAS = 20
 MONTO = r"(?:US\$|S/)\s*([\d,]+\.\d{2})"
 NOTA = re.compile(r"^\W*nota de (?:credito|debito)", re.MULTILINE)
 # Títulos de otros documentos, en sus primeros renglones. «Recibo: 123» es un dato, no un título.
-RECIBO = re.compile(r"^\W*(recibo|(?:constancia|comprobante) de (?:pago|transferencia|deposito|operacion|retencion|percepcion)|voucher|boleta de venta)\b(?!\s*:)")
-TITULO_FACTURA = re.compile(r"\bfactura\b.{0,12}\belectronica\b|^\W*factura\W*$", re.MULTILINE)
+RECIBO = re.compile(
+    r"^\W*(recibo|constancia de (?:pago|transferencia|deposito|operacion)|comprobante de (?:pago(?! electronic)|transferencia|deposito|operacion|retencion|percepcion)"
+    r"|voucher|boleta de venta)\b(?!\s*:)"
+)
+TITULO_FACTURA = re.compile(r"\bfactura\b.{0,12}\belectronica\b|^\W*factura\W*$|^\W*factura\W+(?:n\w{0,2}\W+)?[fe][a-z0-9]{3}\s*-")
+CITA = re.compile(r"modifica|referencia|relacionad|\b(?:pago|cancelacion|abono) (?:de|a)\b")  # nombra una factura, no es su título
 RENGLONES_TITULO = 10
 
 
 def tipo_ajeno(texto: str) -> str | None:
     """Qué otro documento es. None si es una factura o si hay dudas: así no se esconde una factura."""
-    limpio = plano(texto)
-    if TITULO_FACTURA.search(limpio):
-        return None
-    if NOTA.search(limpio):
+    lineas = [l for l in plano(texto).splitlines() if l.strip()]
+    factura = next((i for i, l in enumerate(lineas) if TITULO_FACTURA.search(l) and not CITA.search(l)), None)
+    nota = next((i for i, l in enumerate(lineas) if NOTA.search(l)), None)
+    if nota is not None and (factura is None or nota < factura):
         return "nota de crédito o débito"
-    titulos = (RECIBO.match(l) for l in [l for l in limpio.splitlines() if l.strip()][:RENGLONES_TITULO])
-    return next((m[1].replace("deposito", "depósito").replace("operacion", "operación").replace("retencion", "retención")
-                 .replace("percepcion", "percepción") for m in titulos if m), None)
+    if factura is not None:
+        return None
+    titulo = next((m[1] for l in lineas[:RENGLONES_TITULO] if (m := RECIBO.match(l))), None)
+    return titulo and re.sub(r"(deposi|operaci|retenci|percepci)(to|on)", lambda m: m[1].replace("posi", "pósi") + m[2].replace("on", "ón"), titulo)
 
 
 def leer_texto(datos: bytes) -> str:

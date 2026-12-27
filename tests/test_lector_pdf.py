@@ -148,7 +148,8 @@ FACTURA_CON_DUDA = "Representación impresa de la factura electrónica"
     "texto, ajeno",
     [
         ("BANCO INVENTADO\nCONSTANCIA DE PAGO\nPago de la factura F001-77", True),
-        ("Recibo de pago N° 12\nFactura F001-77", True),
+        ("Recibo de pago N° 12\nPago de la factura F001-77", True),
+        ("Recibo de pago N° 12\nFactura F001-77", False),
         ("RECIBO POR HONORARIOS ELECTRÓNICO\nE001-5", True),
         ("BOLETA DE VENTA ELECTRÓNICA\nB001-5", True),
         ("NOTA DE CRÉDITO ELECTRÓNICA\nFC01-3", True),

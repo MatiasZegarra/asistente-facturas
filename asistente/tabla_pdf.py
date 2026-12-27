@@ -11,7 +11,14 @@ DINERO = re.compile(r"(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2,}$")
 TITULO = re.compile(r"(?:descripcion|detalle|concepto)\b")
 # Títulos de las demás columnas: si hay tres juntos, es la cabecera aunque no diga «descripción».
 OTROS_TITULOS = re.compile(r"(?:codigo|cant|cantidad|importe|valor|precio|und|unidad|dscto|descuento)\b")
-PIE = re.compile(r"^son\b|\bop\b\.?|\boperacion|\bgravad|\bi\.?\s?g\.?\s?v\b|\btotal\b")
+# Totales a un lado de la tabla. «OP-1» o «IGV-2» son códigos de producto.
+PIE = re.compile(r"^son\b|\bop(?:\.|eracion(?:es)?)?\s*(?:gravad|inafect|exonerad|gratuit)|\bi\.?\s?g\.?\s?v\b(?!\s*-)|\btotal\b(?!\s*-)")
+# Totales debajo de la descripción: el renglón es solo la etiqueta, para no confundirlo con un producto.
+ETIQUETA_PIE = re.compile(
+    r"^(?:op(?:\.|eracion(?:es)?)?\s*(?:gravad|inafect|exonerad|gratuit)\w*|i\.?\s?g\.?\s?v\.?\s*(?:\(?\d+(?:\.\d+)?\s*%\)?)?"
+    r"|(?:importe |sub\s?-?\s?)?total(?: a pagar| venta)?|valor (?:de )?venta)\W*(?:s/|us\$|\$)?\W*$"
+)
+SON = re.compile(r"^son\s*:")
 RENGLON = 3  # puntos de diferencia entre palabras de un mismo renglón
 
 
@@ -48,35 +55,60 @@ def _columna(palabras: list[dict], bordes: list[dict]) -> tuple[float, float, fl
     return None
 
 
-def _de_pagina(pagina) -> list[str]:
+def _inicio_del_pie(palabras: list[dict], dentro=lambda p: False) -> float | None:
+    """Dónde empiezan los totales, estén al lado de la columna de la descripción o debajo de ella."""
+    for renglon in _renglones(palabras):
+        fuera = plano(_texto([p for p in renglon if not dentro(p)]))
+        columna = plano(_texto([p for p in renglon if dentro(p)]))
+        con_monto = any(DINERO.search(p["text"]) for p in renglon)
+        if fuera.startswith("son") or SON.search(columna) or (con_monto and (PIE.search(fuera) or ETIQUETA_PIE.search(columna))):
+            return renglon[0]["top"]
+    return None
+
+
+class _Incompleta(Exception):
+    """Una página tiene líneas de detalle que no se pueden ubicar: mejor el lector general que perderlas."""
+
+
+def _de_pagina(pagina) -> tuple[list[str], bool]:
+    """Conceptos de la página y si en ella están los totales."""
     palabras = pagina.extract_words()
     columna = _columna(palabras, [b for b in pagina.edges if b["orientation"] == "v"])
     if not columna:
-        return []
+        pie = _inicio_del_pie(palabras)
+        if any(DINERO.search(p["text"]) and (pie is None or p["top"] < pie - RENGLON) for p in palabras):
+            raise _Incompleta
+        return [], pie is not None
     izquierda, derecha, inicio, fin = columna
     dentro = lambda p: izquierda <= (p["x0"] + p["x1"]) / 2 <= derecha
-    debajo = [p for p in palabras if inicio - 1 < p["top"] < fin]
-    otras = _renglones([p for p in debajo if not dentro(p)])
-    con_monto = [r for r in otras if any(DINERO.search(p["text"]) for p in r)]
-    pie = [r for r in otras if PIE.search(plano(_texto(r))) and (r in con_monto or plano(_texto(r)).startswith("son"))]
-    fin = min((r[0]["top"] - RENGLON for r in pie), default=fin)
+    debajo = [p for p in palabras if inicio - 1 < p["top"]]
+    pie = _inicio_del_pie(debajo, dentro)
+    if pie is not None:
+        fin = min(fin, pie - RENGLON)
+    con_monto = [r for r in _renglones([p for p in debajo if not dentro(p)]) if any(DINERO.search(p["text"]) for p in r)]
     montos = [min(p["top"] for p in r) for r in con_monto if r[0]["top"] < fin]
     textos = [(r[0]["top"], _texto(r)) for r in _renglones([p for p in debajo if dentro(p) and p["top"] < fin])]
     if not montos or not textos:
-        return []
+        return [], pie is not None
     # Cada renglón va con su monto: el último de arriba o, si los montos están centrados, el más cercano.
     arriba = montos[0] <= textos[0][0] + RENGLON
     lineas: dict[float, list[str]] = {}
     for y, texto in textos:
         previos = [m for m in montos if m <= y + RENGLON]
         lineas.setdefault(previos[-1] if arriba and previos else min(montos, key=lambda m: abs(m - y)), []).append(texto)
-    return [" ".join(partes) for partes in lineas.values()]
+    return [" ".join(partes) for partes in lineas.values()], pie is not None
 
 
 def leer_conceptos(datos: bytes) -> tuple[str, ...]:
     """Vacío si el PDF no dibuja la tabla con líneas o no se reconoce."""
     try:
         with pdfplumber.open(io.BytesIO(datos)) as documento:
-            return tuple(c for p in documento.pages[:PAGINAS] for c in _de_pagina(p))
+            conceptos: list[str] = []
+            for pagina in documento.pages[:PAGINAS]:
+                propios, termina = _de_pagina(pagina)
+                conceptos += propios
+                if termina:  # lo que sigue son cuotas, cuentas u otros anexos
+                    break
+            return tuple(conceptos)
     except Exception:  # el concepto es un complemento: no debe impedir leer la factura
         return ()

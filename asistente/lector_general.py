@@ -19,16 +19,31 @@ OTRO_DOCUMENTO = re.compile(r"guia|relacionad|referencia|orden|modifica|anticipo
 MONEDAS = {"PEN": re.compile(r"\bsol(?:es)?\b|\bs/|\bpen\b"), "USD": re.compile(r"\bdolar(?:es)?\b|\busd\b|\$"), "EUR": re.compile(r"\beuros?\b|\beur\b|€")}
 MESES = "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split()
 FECHA = re.compile(rf"\b(\d{{1,2}})[/.-](\d{{1,2}})[/.-](\d{{4}})\b|\b(\d{{4}})-(\d{{2}})-(\d{{2}})\b|\b(\d{{1,2}}) de ({'|'.join(MESES)}|setiembre) del? (\d{{4}})\b")
-EMISION = re.compile(r"\b(?:fecha|fec\.?|f\.)\s*(?:de\s+)?emision\b")
+EMISION = re.compile(r"\b(?:fecha|fec\.?|f\.)\s*(?:y\s+hora\s+)?(?:de\s+)?emision\b")
 EMISION_SOLA = re.compile(r"(?<!de )\bemision(?=\s*:)")  # solo si no hay otra etiqueta más clara
+COLUMNA_FECHA = re.compile(r"\bfecha\b|\bfec\b|\bf\.")
 TITULO_FECHA = re.compile(r"\bfecha\b|\bfec\b|\bf\.|\bemision\s*:|\bvenc")
 SOCIEDAD = re.compile(r"\b(?:s\.\s?a\.\s?c\.?|s\.\s?a\.\s?a\.?|s\.\s?a\.?|sac|saa|sa|e\.\s?i\.\s?r\.\s?l\.?|eirl|s\.\s?r\.\s?l\.?(?:\s?tda\.?)?|srl)(?!\w)")
 RECEPTOR_NOMBRE = re.compile(r"(?:\bsenor(?:es)?(?:\s?\(es\))?(?:\s?/\s?razon social)?|\bcliente(?:\s?/\s?razon social)?|\badquir[ie]+nte|\breceptor|\bfacturar a)\s*:\s*")
 NOMBRE_RAZON = re.compile(r"\bnombre\s?/\s?razon social\s*:\s*")  # menos claro: también puede ser el proveedor
-NO_RECEPTOR = re.compile(r"(?:servicio al|atencion al|codigo(?: de(?:l)?)?|cod\.)\s*$")
+NO_RECEPTOR = re.compile(r"(?:servicio al|atencion al|codigo(?: del?)?|cod\.|\bn(?:ro|um|umero)?\b\s*[.°º]?(?:\s*del?)?)\s*$")
 # Otro dato en el mismo renglón, a la derecha del nombre.
-OTRO_DATO = re.compile(r"\s+(?:codigo|cod\.|emision|fecha|f\.|r\.?u\.?c\b|moneda|tipo|direccion|vencimiento|guia|orden|forma|condicion|telefono|doc)[^:]{0,25}:|\s*\(?\b[12]\d{10}\b")
-NO_NOMBRE = re.compile(r"\d|:| - |\b(?:factura|electronica|ruc|agente|retencion|percepcion|direccion|domicilio|sucursal|av|calle|jr|urb|telefono|pagina|original|copia|nro)\b|r\.u\.c|^(?:(?:lima|peru|callao|cercado|de)\b\s*)+$")
+OTRO_DATO = re.compile(
+    r"(?:^|\s+)(?:(?:codigo|cod\.)(?: del?)?(?: cliente)?|emision|(?:fecha|fec\.?|f\.)(?: \w+){0,4}|moneda|tipo de \w+|direccion(?: \w+)?|vencimiento"
+    r"|guia(?: de remision)?|orden de \w+|forma de pago|condicion(?:es)?(?: de \w+)?|telefono|telf?\.?|doc(?:umento)?\.?(?: de identidad)?"
+    r"|(?:(?:dni|doc\.?)\s*/\s*)?r\.?\s?u\.?\s?c\.?)\s*:"
+    r"|(?:^|\s+)\(?(?:(?:(?:dni|doc\.?)\s*/\s*)?r\.?\s?u\.?\s?c\.?\s*(?:n\S{0,2})?\s*[:-]?\s*)?\b[12]\d{10}\b"
+)
+DISTRITOS = (
+    "ancon|ate|barranco|brena|carabayllo|chaclacayo|chorrillos|cieneguilla|comas|el agustino|independencia|jesus maria|la molina|la victoria|lince"
+    "|los olivos|lurigancho|chosica|lurin|magdalena(?: del mar)?|miraflores|pachacamac|pueblo libre|puente piedra|rimac|san bartolo|san borja"
+    "|san isidro|san juan de (?:lurigancho|miraflores)|san luis|san martin de porres|san miguel|santa anita|surco|santiago de surco|surquillo"
+    "|villa el salvador|villa maria del triunfo|bellavista|la perla|la punta|ventanilla|lima|peru|callao|cercado(?: de lima)?"
+)
+NO_NOMBRE = re.compile(
+    r"\d|:| - |\b(?:factura|electronica|ruc|agente|retencion|percepcion|direccion|domicilio|sucursal|av|calle|jr|urb|telefono|pagina|original|copia|nro)\b|r\.u\.c|^(?:(?:"
+    + DISTRITOS + r")\b\s*)+$"
+)
 PREFIJO = re.compile(r"^(?:\d+(?:\.\d+)?\s+|(?:und|uni|unid|unidad(?:es)?|niu|zz)\b\.?\s*)+", re.IGNORECASE)
 COLA = re.compile(r"(?:[\s|]*(?:us\$|s/\.?|\$)?\s*(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2,})+[\s|]*$", re.IGNORECASE)
 
@@ -69,8 +84,8 @@ class _Lector:
 
     def _fecha_debajo(self, i: int, columna: int) -> re.Match | None:
         """Encabezados en una línea y valores hasta cuatro más abajo, en el mismo orden."""
-        antes = len(re.findall(r"\bfecha|\bf\.", self.lineas[i][:columna]))
-        titulos = len(re.findall(r"\bfecha|\bfec\b|\bf\.", self.lineas[i]))
+        antes = len(COLUMNA_FECHA.findall(self.lineas[i][:columna]))
+        titulos = len(COLUMNA_FECHA.findall(self.lineas[i]))
         for salto, linea in enumerate(self.lineas[i + 1 : i + 5], 1):
             abajo = list(FECHA.finditer(linea))
             if TITULO_FECHA.search(linea[: abajo[0].start()] if abajo else linea):
@@ -96,6 +111,8 @@ class _Lector:
             halladas = set()
             for i, linea in enumerate(self.lineas):
                 for etiqueta in patron.finditer(linea):
+                    if patron is EMISION_SOLA and OTRO_DOCUMENTO.search(linea[: etiqueta.start()]):
+                        continue  # es la de una guía u otro documento
                     if m := FECHA.search(linea, etiqueta.end()) or self._fecha_debajo(i, etiqueta.start()):
                         halladas.add(leer(m))
             if halladas:
@@ -162,27 +179,27 @@ class _Lector:
                 if len(nombre) - (m.end() - m.start()) > 2:
                     return nombre
         # Bancos y personas no llevan S.A. ni S.A.C.: vale el único nombre en mayúsculas junto al RUC o al título.
-        cerca = {
-            j for i, l in enumerate(self.lineas) if ruc in l or re.search(r"factura .*electronica", l) for j in range(max(0, i - 2), i + 3)
-        }
-        nombres = {
-            self.originales[i] for i in cerca if i < min(len(self.lineas), self.receptor or len(self.lineas))
-            and self.originales[i].isupper() and " " in self.originales[i] and not NO_NOMBRE.search(self.lineas[i])
-        }
-        if len(nombres) == 1:
-            return nombres.pop()
+        titulos = [i for i, l in enumerate(self.lineas) if ruc in l or re.search(r"factura .*electronica", l)]
+        fin = len(self.lineas) if self.receptor is None else self.receptor
+        cerca = {i for t in titulos for i in range(max(0, t - 2), min(fin, t + 3))}
+        candidatos = [
+            i for i in cerca if self.originales[i].isupper() and " " in self.originales[i] and not NO_NOMBRE.search(self.lineas[i])
+        ]
+        if len({self.originales[i] for i in candidatos}) == 1 and any(abs(i - t) == 1 for i in candidatos for t in titulos):
+            return self.originales[candidatos[0]]
         return f"Proveedor con RUC {ruc}"  # se puede cambiar con el nombre corto
 
     def nombre_receptor(self) -> str:
         """A quién se emite, o vacío. No impide leer la factura."""
         for i, linea, m in ((i, l, m) for p in (RECEPTOR_NOMBRE, NOMBRE_RAZON) for i, l in enumerate(self.lineas) for m in p.finditer(l)):
-            if NO_RECEPTOR.search(linea[: m.start()]):
+            if NO_RECEPTOR.search(linea[: m.start()]) or (m.re is NOMBRE_RAZON and self.receptor is not None and i < self.receptor):
                 continue
             original, desde = self.originales[i], m.end()
             if desde >= len(linea) and i + 1 < len(self.lineas) and ":" not in self.lineas[i + 1]:
                 original, linea, desde = self.originales[i + 1], self.lineas[i + 1], 0
-            corte = OTRO_DATO.search(linea, desde)
-            if nombre := original[desde : corte.start() if corte else None].strip(" -|"):
+            corte = OTRO_DATO.search(linea[desde:])
+            nombre = original[desde : desde + corte.start() if corte else None].strip(" -|")
+            if re.search(r"[^\W\d_]{2}", nombre):
                 return nombre
         return ""
 
@@ -222,9 +239,10 @@ def leer_general(texto: str) -> Factura:
     if faltan := [nombre for nombre, valor in datos.items() if valor is None]:
         raise DocumentoInvalido(f"No encontré su XML y en el PDF no pude leer con seguridad: {', '.join(faltan)}.")
     _, ruc, fecha, moneda, (importe, igv, total), pct = datos.values()
+    letras = lambda nombre: re.sub(r"\W", "", plano(nombre))  # «S.A.C.» y «SAC» son lo mismo
     razon_legal, receptor = r.razon_legal(ruc), r.nombre_receptor()
     return Factura(
         ruc=ruc, razon_legal=razon_legal, numero=numero[0], fecha=fecha, moneda=moneda, importe=importe, igv=igv,
         total=total, pct_detraccion=pct, conceptos=r.conceptos(), origen="PDF", retencion=r.retencion(),
-        receptor=receptor if receptor != razon_legal else "",
+        receptor=receptor if letras(receptor) != letras(razon_legal) else "",
     )

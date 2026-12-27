@@ -1,5 +1,7 @@
 from dataclasses import replace
 
+import pytest
+
 from asistente.procesador import procesar
 from ejemplos import generar as g
 
@@ -135,3 +137,86 @@ def test_renombrado_y_luego_corregido(almacen, carpeta):
     poner(carpeta, "z.xml", replace(g.VALIDAS[4], lineas=(("Corregido", "330.00"),)))
     procesar(carpeta, almacen)
     assert [f.importe for f in almacen.facturas()] == [330] and not motivos(almacen)
+
+
+@pytest.fixture
+def abiertos(monkeypatch):
+    """Nombre de cada PDF que se abre para leerlo."""
+    from asistente import procesador
+
+    nombres, original = [], procesador._Lote.pdf
+    monkeypatch.setattr(procesador._Lote, "pdf", lambda lote, ruta, *r: nombres.append(ruta.name) or original(lote, ruta, *r))
+    return nombres
+
+
+@pytest.fixture
+def con_apartados(almacen, carpeta, abiertos):
+    g.pdf(g.VALIDAS[0], carpeta / "recibo.pdf", "recibo")
+    g.pdf(g.VALIDAS[1], carpeta / "raro.pdf", "desconocido")
+    g.pdf(g.VALIDAS[5], carpeta / "sin-xml.pdf", "otro")
+    procesar(carpeta, almacen)
+    assert set(abiertos) == {"recibo.pdf", "raro.pdf", "sin-xml.pdf"}
+    abiertos.clear()
+    return almacen
+
+
+def test_al_agregar_un_pdf_no_se_reabren_los_apartados(con_apartados, carpeta, abiertos):
+    antes = motivos(con_apartados)
+    g.pdf(g.VALIDAS[2], carpeta / "nueva.pdf", "carta")
+    r = procesar(carpeta, con_apartados)
+    assert abiertos == ["nueva.pdf"] and r.nuevas == 1 and motivos(con_apartados) == antes
+
+
+def test_un_xml_nuevo_resuelve_su_pdf_sin_reabrir_los_recibos(con_apartados, carpeta, abiertos):
+    poner(carpeta, "a.xml", g.VALIDAS[5])
+    procesar(carpeta, con_apartados)
+    assert set(abiertos) == {"raro.pdf", "sin-xml.pdf"}
+    assert set(motivos(con_apartados)) == {"recibo.pdf", "raro.pdf"}
+
+
+def test_un_apartado_que_cambia_se_vuelve_a_leer(con_apartados, carpeta, abiertos):
+    g.pdf(g.VALIDAS[0], carpeta / "recibo.pdf", "carta")
+    procesar(carpeta, con_apartados)
+    assert "recibo.pdf" in abiertos and numeros(con_apartados) == ["F001-0298"]
+
+
+def test_una_version_nueva_del_lector_vuelve_a_leer_todo(con_apartados, carpeta, abiertos, monkeypatch):
+    from asistente import procesador
+
+    monkeypatch.setattr(procesador, "VERSION_LECTOR", procesador.VERSION_LECTOR + 1)
+    procesar(carpeta, con_apartados)
+    assert set(abiertos) == {"recibo.pdf", "raro.pdf", "sin-xml.pdf"}
+
+
+def test_quitar_un_xml_rechazado_libera_su_pdf(almacen, carpeta):
+    poner(carpeta, "f.xml", replace(g.VALIDAS[2], total="999.00"))
+    g.pdf(g.VALIDAS[2], carpeta / "f.pdf", "carta")
+    procesar(carpeta, almacen)
+    assert numeros(almacen) == []
+    (carpeta / "f.xml").unlink()
+    procesar(carpeta, almacen)
+    assert numeros(almacen) == ["F001-0077"]
+
+
+def test_un_fallo_pasajero_se_reintenta(almacen, carpeta, monkeypatch):
+    from asistente import procesador
+
+    g.pdf(g.VALIDAS[2], carpeta / "f.pdf", "carta")
+    with monkeypatch.context() as m:
+        m.setattr(procesador, "leer_texto", lambda datos: 1 / 0)
+        procesar(carpeta, almacen)
+    procesar(carpeta, almacen)
+    assert numeros(almacen) == ["F001-0077"]
+
+
+def test_si_se_interrumpe_lo_pendiente_se_lee_la_proxima_vez(con_apartados, carpeta):
+    poner(carpeta, "a.xml", g.VALIDAS[5])
+
+    def cortar(i, n, nombre):
+        if nombre.endswith(".pdf"):
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        procesar(carpeta, con_apartados, cortar)
+    procesar(carpeta, con_apartados)
+    assert "sin-xml.pdf" not in motivos(con_apartados)
