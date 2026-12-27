@@ -120,6 +120,9 @@ def test_carpeta_con_tablas_lee_datos_y_conceptos(almacen, carpeta, diseno):
         "Emisión: 05/11/2026",
         "Fec. Emisión: 05/11/2026",
         "Fecha Entrega Fecha de Emisión\nN° Interno\nP 001 C 002\n01/01/2026 Crédito 05/11/2026",
+        "Fecha de emisión\n05/11/2026 Vencimiento: 30/12/2026",
+        "Fecha de emisión:\n05/11/2026 Fecha de vencimiento: 30/12/2026",
+        "Fecha de emisión: 05/11/2026\nGuía T001-1 Emisión: 04/11/2026",
     ],
 )
 def test_formas_de_la_fecha(fecha):

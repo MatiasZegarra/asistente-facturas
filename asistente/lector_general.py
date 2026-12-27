@@ -19,7 +19,8 @@ OTRO_DOCUMENTO = re.compile(r"guia|relacionad|referencia|orden|modifica|anticipo
 MONEDAS = {"PEN": re.compile(r"\bsol(?:es)?\b|\bs/|\bpen\b"), "USD": re.compile(r"\bdolar(?:es)?\b|\busd\b|\$"), "EUR": re.compile(r"\beuros?\b|\beur\b|€")}
 MESES = "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split()
 FECHA = re.compile(rf"\b(\d{{1,2}})[/.-](\d{{1,2}})[/.-](\d{{4}})\b|\b(\d{{4}})-(\d{{2}})-(\d{{2}})\b|\b(\d{{1,2}}) de ({'|'.join(MESES)}|setiembre) del? (\d{{4}})\b")
-EMISION = re.compile(r"\b(?:fecha|fec\.?|f\.)\s*(?:de\s+)?emision\b|(?<!de )\bemision(?=\s*:)")
+EMISION = re.compile(r"\b(?:fecha|fec\.?|f\.)\s*(?:de\s+)?emision\b")
+EMISION_SOLA = re.compile(r"(?<!de )\bemision(?=\s*:)")  # solo si no hay otra etiqueta más clara
 TITULO_FECHA = re.compile(r"\bfecha\b|\bfec\b|\bf\.|\bemision\s*:|\bvenc")
 SOCIEDAD = re.compile(r"\b(?:s\.\s?a\.\s?c\.?|s\.\s?a\.\s?a\.?|s\.\s?a\.?|sac|saa|sa|e\.\s?i\.\s?r\.\s?l\.?|eirl|s\.\s?r\.\s?l\.?(?:\s?tda\.?)?|srl)(?!\w)")
 PREFIJO = re.compile(r"^(?:\d+(?:\.\d+)?\s+|(?:und|uni|unid|unidad(?:es)?|niu|zz)\b\.?\s*)+", re.IGNORECASE)
@@ -65,9 +66,10 @@ class _Lector:
         antes = len(re.findall(r"\bfecha|\bf\.", self.lineas[i][:columna]))
         titulos = len(re.findall(r"\bfecha|\bfec\b|\bf\.", self.lineas[i]))
         for salto, linea in enumerate(self.lineas[i + 1 : i + 5], 1):
-            if TITULO_FECHA.search(linea):
+            abajo = list(FECHA.finditer(linea))
+            if TITULO_FECHA.search(linea[: abajo[0].start()] if abajo else linea):
                 return None  # lo que sigue es de otra fecha
-            if abajo := list(FECHA.finditer(linea)):
+            if abajo:
                 # Más lejos solo se acepta si hay una fecha por cada título.
                 return abajo[antes] if antes < len(abajo) and (salto == 1 or len(abajo) == titulos) else None
         return None
@@ -84,14 +86,15 @@ class _Lector:
             except ValueError:
                 return None
 
-        halladas = set()
-        for i, linea in enumerate(self.lineas):
-            for etiqueta in EMISION.finditer(linea):
-                if m := FECHA.search(linea, etiqueta.end()):
-                    halladas.add(leer(m))
-                elif m := self._fecha_debajo(i, etiqueta.start()):
-                    halladas.add(leer(m))
-        return halladas.pop() if len(halladas) == 1 else None
+        for patron in (EMISION, EMISION_SOLA):
+            halladas = set()
+            for i, linea in enumerate(self.lineas):
+                for etiqueta in patron.finditer(linea):
+                    if m := FECHA.search(linea, etiqueta.end()) or self._fecha_debajo(i, etiqueta.start()):
+                        halladas.add(leer(m))
+            if halladas:
+                return halladas.pop() if len(halladas) == 1 else None
+        return None
 
     def _candidatos(self, etiqueta: re.Pattern) -> set[Decimal]:
         valores = set()
