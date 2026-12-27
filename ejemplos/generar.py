@@ -159,11 +159,101 @@ def _filas(f: Ficticia, diseno: str) -> list:
     ]
 
 
+def _con_tabla(c, f: Ficticia, diseno: str) -> None:
+    """Diseños con la tabla dibujada con líneas. La descripción ocupa dos renglones.
+
+    apilada: títulos de la tabla en tres renglones y las fechas tres líneas debajo de sus títulos.
+    sin_titulo: la columna de la descripción no se llama así y la fecha dice solo «EMISIÓN:».
+    centrada: los montos van a media altura de la descripción y el % de detracción va delante.
+    """
+    ruc, nombre = PROVEEDORES[f.proveedor]
+    simbolo, moneda = ("US$", "DOLARES") if f.moneda == "USD" else ("S/", "SOLES")
+    a, m, d = f.fecha.split("-")
+    v = lambda x: f"{Decimal(x):,.2f}"
+    pct = Decimal(f.pct_detraccion or 0)
+    pct = pct if pct >= 1 else pct * 100
+
+    def poner(y: float, *textos: tuple[float, str]) -> None:
+        for x, texto in textos:
+            c.drawString(x, 842 - y, texto)
+
+    def totales(y: float, x: float, etiquetas: tuple[str, str, str]) -> None:
+        for i, (etiqueta, monto) in enumerate(zip(etiquetas, (f.importe, f.monto_igv, f.monto_total))):
+            poner(y + 12 * i, (x, etiqueta), (490, simbolo), (520, v(monto)))
+
+    c.setFont("Helvetica", 7)
+    serie, correlativo = f.numero.split("-")
+    if diseno == "apilada":
+        poner(40, (30, f"R.U.C. {ruc}"))
+        poner(52, (30, nombre))
+        poner(64, (30, "Calle Inventada 45"), (420, "FACTURA ELECTRONICA"))
+        poner(76, (420, f"{serie} - {correlativo.zfill(8)}"))
+        poner(100, (30, f"CLIENTE : {RECEPTOR[1]}"))
+        poner(112, (30, f"REG. FISCAL : RUC {RECEPTOR[0]}"), (300, f"TIPO DE MONEDA : {moneda}"))
+        poner(150, (30, "Pedido"), (140, "Fecha Entrega"), (230, "Tipo Venta"), (300, "Vence"), (420, "Fecha de Emisión"))
+        poner(160, (30, "N° Interno"))
+        poner(170, (70, "P 0000000001"), (320, "C 0000000002"))
+        poner(180, (140, f"01/01/{a}"), (230, "Crédito"), (425, f"{d}/{m}/{a}"))
+        columnas, arriba, alto = (28, 68, 234, 300, 380, 460, 570), 225, 200
+        poner(232, (242, "Cantidad/"), (310, "Sub Total"), (390, "Valor"), (470, "Precio de"))
+        poner(236, (35, "Código"), (112, "Descripción del Producto"))
+        poner(240, (245, "Unidad"), (310, "a Cliente"), (390, "Unit."), (470, "Vta. Total"))
+        x_texto, y, pie = 71, 252, 440
+        desfase = 2
+    elif diseno == "sin_titulo":
+        poner(40, (400, f"RUC N°:{ruc}"))
+        poner(52, (400, "FACTURA ELECTRÓNICA"))
+        poner(64, (400, f"N° {serie}-{correlativo.zfill(8)}"))
+        poner(76, (30, nombre))
+        poner(110, (30, f"SEÑOR(ES): {RECEPTOR[1]}"), (400, f"EMISIÓN: {d}-{m}-{a}"))
+        poner(122, (30, f"RUC: {RECEPTOR[0]}"), (400, f"VENCIMIENTO: 30-12-{a}"))
+        poner(134, (30, f"MONEDA: {moneda}"))
+        columnas, arriba, alto = (25, 65, 380, 440, 510, 570), 225, 60 + 30 * len(f.lineas)
+        poner(236, (33, "CÓDIGO"), (200, "VALOR"), (390, "CANT."), (450, "IMPORTE"), (520, "DSCTO."))
+        x_texto, y, pie = 70, 252, 300 + 30 * len(f.lineas)
+        desfase = 0
+    else:
+        poner(40, (400, f"R.U.C. {ruc}"))
+        poner(52, (400, "FACTURA"))
+        poner(64, (400, "ELECTRÓNICA"))
+        poner(76, (400, f"{serie}-{correlativo.zfill(8)}"))
+        poner(88, (30, nombre))
+        poner(110, (30, f"Señor/Razón Social: {RECEPTOR[1]}"), (400, f"RUC: {RECEPTOR[0]}"))
+        poner(122, (30, "Dirección: Calle Inventada 45"), (400, f"Fecha Emisión: {d}/{m}/{a} 10:20:30"))
+        poner(134, (30, f"Moneda: {moneda}"))
+        columnas, arriba, alto = (20, 43, 91, 272, 340, 440, 575), 225, 40 + 30 * len(f.lineas)
+        poner(236, (24, "Item"), (55, "Código"), (161, "Descripción"), (290, "Cantidad"), (350, "V. Unitario"), (460, "Valor Venta"))
+        poner(245, (345, "(incluido al IGV)"))
+        x_texto, y, pie = 93, 257, 275 + 30 * len(f.lineas)
+        desfase = 4
+    for x in columnas:
+        c.line(x, 842 - arriba, x, 842 - arriba - alto)
+    for i, (descripcion, valor) in enumerate(f.lineas, 1):
+        primera, _, resto = descripcion.partition(" ")
+        poner(y, (x_texto, primera))
+        poner(y + 8, (x_texto, resto))
+        poner(y + desfase, (30, str(i)), (columnas[3] + 8, "1.00"), (columnas[4] + 8, v(valor)))
+        y += 30
+    if diseno == "apilada":
+        poner(pie - 12, (34, "Pag. 1 de 1"), (400, "OP. GRATUITAS"), (490, simbolo), (520, "0.00"))
+    poner(pie, (30, f"SON: CANTIDAD EN LETRAS CON 00/100 {moneda}"))
+    totales(pie + 12, 400, ("OP. GRAVADA", "I.G.V. 18.00%", "IMPORTE TOTAL"))
+    if pct and diseno == "centrada":
+        poner(pie + 60, (30, f"% Detracción: {pct:.2f}"), (150, f"Monto Detracción: {v(f.monto_total * pct / 100)}"))
+        poner(pie + 72, (30, "OPERACION SUJETA AL SISTEMA DE PAGO DE OBLIGACIONES TRIBUTARIAS"))
+    elif pct:
+        poner(pie + 60, (30, f"Operación sujeta a detracción del {pct.normalize():f}%"))
+
+
 def pdf(f: Ficticia, ruta: Path, diseno: str = "ejemplo") -> None:
     from reportlab.lib.pagesizes import A4
     from reportlab.pdfgen import canvas
 
     c = canvas.Canvas(str(ruta), pagesize=A4, invariant=1)
+    if diseno in ("apilada", "sin_titulo", "centrada"):
+        _con_tabla(c, f, diseno)
+        c.save()
+        return
     simbolo = {"USD": "US$", "PEN": "S/"}.get(f.moneda, f.moneda)
     dinero = lambda v: f"{simbolo} {v:,.2f}"
     dia = "-".join(reversed(f.fecha.split("-")))

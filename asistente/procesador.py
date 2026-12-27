@@ -2,7 +2,7 @@
 import hashlib
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .almacen import Almacen, Archivo
@@ -10,10 +10,13 @@ from .lector_general import leer_general
 from .lector_pdf import diferencia, leer_conocido, leer_texto, referencias
 from .lector_xml import leer_xml
 from .modelo import DocumentoInvalido, Factura
+from .tabla_pdf import leer_conceptos
 from .validacion import motivo_revision
 
 registro = logging.getLogger(__name__)
 TIPOS = (".xml", ".pdf")  # en este orden: cada PDF se une a un XML ya leído
+# Aumentar al mejorar la lectura de PDF: los ya guardados se vuelven a leer una vez.
+VERSION_LECTOR = 1
 Progreso = Callable[[int, int, str], None]
 
 
@@ -80,7 +83,8 @@ class _Lote:
         return False
 
     def pdf(self, ruta: Path, relativa: str, huella: str) -> bool:
-        texto = leer_texto(_leer(ruta))
+        datos = _leer(ruta)
+        texto = leer_texto(datos)
         exacta = factura = leer_conocido(texto)
         dudas = None
         if factura is None:
@@ -100,6 +104,8 @@ class _Lote:
             raise dudas
         if motivo := motivo_revision(factura):
             raise DocumentoInvalido(motivo)
+        if exacta is None and (conceptos := leer_conceptos(datos)):
+            factura = replace(factura, conceptos=conceptos)
         return self._guardar(factura, previas[0] if previas else None, relativa, huella)
 
     def _guardar(self, factura: Factura, previa, relativa: str, huella: str) -> bool:
@@ -146,6 +152,13 @@ def procesar(carpeta: Path, almacen: Almacen, progreso: Progreso | None = None) 
             if facturas[archivo.factura_id].archivo == ruta:
                 with almacen.transaccion():
                     almacen.liberar_factura(archivo.factura_id)
+
+    if almacen.version_lector < VERSION_LECTOR:
+        with almacen.transaccion():
+            for f in almacen.facturas("f.origen = 'PDF'"):
+                if f.archivo in presentes:
+                    almacen.liberar_factura(f.id)
+            almacen.version_lector = VERSION_LECTOR
 
     for archivo in almacen.archivos("revisar"):
         if archivo.ruta not in presentes:

@@ -10,6 +10,7 @@ from asistente.procesador import procesar
 from ejemplos import generar as g
 
 DISENOS = ["etiquetas", "columnas", "carta"]
+CON_TABLA = ["apilada", "sin_titulo", "centrada"]
 
 
 def texto_de(tmp_path, f, diseno):
@@ -99,3 +100,63 @@ def test_el_nombre_del_pdf_no_cambia_el_del_xml(almacen, carpeta):
     g.pdf(replace(g.VALIDAS[3]), carpeta / "b.pdf", "carta")
     procesar(carpeta, almacen)
     assert {f.razon_legal for f in almacen.facturas()} == {original}
+
+
+@pytest.mark.parametrize("diseno", CON_TABLA)
+def test_carpeta_con_tablas_lee_datos_y_conceptos(almacen, carpeta, diseno):
+    for i, f in enumerate(g.VALIDAS):
+        g.pdf(f, carpeta / f"{i}.pdf", diseno)
+    procesar(carpeta, almacen)
+    assert [a.motivo for a in almacen.archivos("revisar")] == []
+    esperadas = {x.clave: x for x in (leer_xml(g.xml(f)) for f in g.VALIDAS)}
+    for f in almacen.facturas():
+        assert f.mismos_datos(esperadas[f.clave])
+        assert (f.razon_legal, f.conceptos) == (esperadas[f.clave].razon_legal, esperadas[f.clave].conceptos)
+
+
+@pytest.mark.parametrize(
+    "fecha",
+    [
+        "Emisión: 05/11/2026",
+        "Fec. Emisión: 05/11/2026",
+        "Fecha Entrega Fecha de Emisión\nN° Interno\nP 001 C 002\n01/01/2026 Crédito 05/11/2026",
+    ],
+)
+def test_formas_de_la_fecha(fecha):
+    assert str(leer_general(BASE.replace("Fecha de emisión: 05/11/2026", fecha)).fecha) == "2026-11-05"
+
+
+@pytest.mark.parametrize(
+    "fecha",
+    [
+        "Fecha de emisión:\nFecha de vencimiento: 30/12/2026",
+        "Fecha de emisión:\nLima\nVencimiento: 30/12/2026",
+        "Fecha Entrega Fecha de Emisión\nN° Interno\nCrédito 30/12/2026",
+        "Lugar de emisión: Lima\n30/12/2026",
+    ],
+)
+def test_no_toma_otra_fecha_como_emision(fecha):
+    with pytest.raises(DocumentoInvalido, match="fecha"):
+        leer_general(BASE.replace("Fecha de emisión: 05/11/2026", fecha))
+
+
+@pytest.mark.parametrize("texto", ["% Detracción: 12.00 Monto Detracción: 14.16", "12% Detracción 14.16"])
+def test_porcentaje_delante_o_detras(texto):
+    assert leer_general(f"{BASE}\n{texto}").pct_detraccion == g.Decimal("0.12")
+
+
+def test_relee_los_pdf_guardados_con_un_lector_anterior(almacen, carpeta, monkeypatch):
+    from asistente import procesador
+
+    g.pdf(g.VALIDAS[0], carpeta / "a.pdf", "centrada")
+    g.pdf(g.VALIDAS[1], carpeta / "borrado.pdf", "centrada")
+    with monkeypatch.context() as antes:
+        antes.setattr(procesador, "VERSION_LECTOR", 0)
+        antes.setattr(procesador, "leer_conceptos", lambda datos: ("mal",))
+        procesar(carpeta, almacen)
+    almacen.poner_nombre_corto(g.VALIDAS[0].ruc, "Andina")
+    (carpeta / "borrado.pdf").unlink()
+    procesar(carpeta, almacen)
+    por_archivo = {f.archivo: f for f in almacen.facturas()}
+    assert por_archivo["a.pdf"].concepto == g.VALIDAS[0].lineas[0][0] and por_archivo["a.pdf"].nombre == "Andina"
+    assert por_archivo["borrado.pdf"].concepto == "mal"  # ya no se puede releer: se conserva

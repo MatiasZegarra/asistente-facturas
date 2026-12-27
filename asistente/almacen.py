@@ -87,6 +87,15 @@ class Almacen:
             raise
         self._db.execute("COMMIT")
 
+    @property
+    def version_lector(self) -> int:
+        """Con qué versión del lector de PDF se procesó la carpeta por última vez."""
+        return self._db.execute("PRAGMA user_version").fetchone()[0]
+
+    @version_lector.setter
+    def version_lector(self, version: int) -> None:
+        self._db.execute(f"PRAGMA user_version = {int(version)}")
+
     def facturas(self, donde: str = "1", valores: tuple = ()) -> list[FacturaGuardada]:
         """`donde` es SQL escrito en el código; los valores van siempre como parámetros."""
         filas = self._db.execute(
