@@ -121,3 +121,24 @@ def test_ver_pdf_y_diferencias(cliente, tmp_path):
     assert cliente.get(f"/api/facturas/{por_numero['F001-0306']['id']}/pdf").status_code == 404
     (tmp_path / "facturas" / por_numero["F001-0305"]["pdf"]).unlink()
     assert cliente.get(f"/api/facturas/{por_numero['F001-0305']['id']}/pdf").status_code == 404
+
+
+def test_separa_lo_que_no_es_factura(cliente):
+    estado = procesar(cliente)
+    lista = cliente.get("/api/revisar").json()
+    ajenos = {x["archivo"] for x in lista if x["ajeno"]}
+    assert ajenos == {"20000000004-FC01-0003.xml", "constancia-de-pago.pdf"}
+    assert (estado["ajenos"], estado["revisar"]) == (2, len(lista) - 2)
+
+
+def test_el_excel_no_cuenta_lo_que_no_es_factura(cliente):
+    procesar(cliente)
+    sin_leer = [x for x in cliente.get("/api/revisar").json() if not x["ajeno"] and not x["usada"]]
+    libro = openpyxl.load_workbook(io.BytesIO(cliente.post("/api/excel", json={"filtros": {}}).content))
+    texto = {f[0]: f[1] for f in libro["Búsqueda"].iter_rows(values_only=True) if f[0]}
+    assert texto["Documentos para revisar, no incluidos"] == len(sin_leer)
+
+
+def test_la_busqueda_dice_a_quien_se_emite(cliente):
+    procesar(cliente)
+    assert {f["receptor"] for f in buscar(cliente).json()["facturas"]} == {g.RECEPTOR[1]}

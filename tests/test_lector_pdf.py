@@ -139,3 +139,34 @@ def test_xml_corregido_vuelve_a_comparar(almacen, carpeta):
     xml(carpeta, "a.xml", nueva)
     procesar(carpeta, almacen)
     assert not motivos(almacen) and len(almacen.pdfs()) == 1
+
+
+FACTURA_CON_DUDA = "Representación impresa de la factura electrónica"
+
+
+@pytest.mark.parametrize(
+    "texto, ajeno",
+    [
+        ("BANCO INVENTADO\nCONSTANCIA DE PAGO\nPago de la factura F001-77", True),
+        ("Recibo de pago N° 12\nFactura F001-77", True),
+        ("RECIBO POR HONORARIOS ELECTRÓNICO\nE001-5", True),
+        ("BOLETA DE VENTA ELECTRÓNICA\nB001-5", True),
+        ("NOTA DE CRÉDITO ELECTRÓNICA\nFC01-3", True),
+        ("ACME S.A.C.\nRECIBO\n" + FACTURA_CON_DUDA, False),
+        ("ACME S.A.C.\nFACTURA\nELECTRÓNICA\nConstancia de pago", False),
+        ("ACME S.A.C.\nFACTURA ELECTRÓNICA\nRecibo: 123", False),
+        ("Estado raro\nA pagar 10.00\nEmitido con su recibo de pago", False),
+    ],
+)
+def test_solo_aparta_lo_que_claramente_no_es_factura(texto, ajeno):
+    from asistente.lector_pdf import tipo_ajeno
+
+    assert (tipo_ajeno(texto) is not None) == ajeno
+
+
+def test_un_recibo_no_se_une_a_la_factura_que_menciona(almacen, carpeta):
+    (carpeta / "a.xml").write_bytes(g.xml(g.VALIDAS[3]))
+    g.pdf(g.VALIDAS[3], carpeta / "recibo.pdf", "recibo")
+    procesar(carpeta, almacen)
+    assert almacen.pdfs() == {}
+    assert [(a.ruta, a.ajeno) for a in almacen.archivos("revisar")] == [("recibo.pdf", True)]

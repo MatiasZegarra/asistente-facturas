@@ -16,7 +16,7 @@ from .validacion import motivo_revision
 registro = logging.getLogger(__name__)
 TIPOS = (".xml", ".pdf")  # en este orden: cada PDF se une a un XML ya leído
 # Aumentar al mejorar la lectura de PDF: los ya guardados se vuelven a leer una vez.
-VERSION_LECTOR = 1
+VERSION_LECTOR = 2
 Progreso = Callable[[int, int, str], None]
 
 
@@ -155,9 +155,16 @@ def procesar(carpeta: Path, almacen: Almacen, progreso: Progreso | None = None) 
 
     if almacen.version_lector < VERSION_LECTOR:
         with almacen.transaccion():
-            for f in almacen.facturas("f.origen = 'PDF'"):
-                if f.archivo in presentes:
+            for f in almacen.facturas():
+                if f.archivo not in presentes:
+                    continue
+                if f.origen == "PDF":
                     almacen.liberar_factura(f.id)
+                elif not f.receptor:  # el XML ya se leyó bien: solo falta este dato
+                    try:
+                        almacen.poner_receptor(f.id, leer_xml(_leer(presentes[f.archivo][0])).receptor)
+                    except DocumentoInvalido:
+                        pass
             almacen.version_lector = VERSION_LECTOR
 
     for archivo in almacen.archivos("revisar"):
@@ -180,5 +187,5 @@ def procesar(carpeta: Path, almacen: Almacen, progreso: Progreso | None = None) 
             if progreso:
                 progreso(hechos, cantidad, ruta.name)
             resumen.nuevas += lote.procesar(ruta, relativa, huella)
-    resumen.revisar = len(almacen.archivos("revisar"))
+    resumen.revisar = len(almacen.sin_leer())
     return resumen

@@ -23,6 +23,12 @@ EMISION = re.compile(r"\b(?:fecha|fec\.?|f\.)\s*(?:de\s+)?emision\b")
 EMISION_SOLA = re.compile(r"(?<!de )\bemision(?=\s*:)")  # solo si no hay otra etiqueta más clara
 TITULO_FECHA = re.compile(r"\bfecha\b|\bfec\b|\bf\.|\bemision\s*:|\bvenc")
 SOCIEDAD = re.compile(r"\b(?:s\.\s?a\.\s?c\.?|s\.\s?a\.\s?a\.?|s\.\s?a\.?|sac|saa|sa|e\.\s?i\.\s?r\.\s?l\.?|eirl|s\.\s?r\.\s?l\.?(?:\s?tda\.?)?|srl)(?!\w)")
+RECEPTOR_NOMBRE = re.compile(r"(?:\bsenor(?:es)?(?:\s?\(es\))?(?:\s?/\s?razon social)?|\bcliente(?:\s?/\s?razon social)?|\badquir[ie]+nte|\breceptor|\bfacturar a)\s*:\s*")
+NOMBRE_RAZON = re.compile(r"\bnombre\s?/\s?razon social\s*:\s*")  # menos claro: también puede ser el proveedor
+NO_RECEPTOR = re.compile(r"(?:servicio al|atencion al|codigo(?: de(?:l)?)?|cod\.)\s*$")
+# Otro dato en el mismo renglón, a la derecha del nombre.
+OTRO_DATO = re.compile(r"\s+(?:codigo|cod\.|emision|fecha|f\.|r\.?u\.?c\b|moneda|tipo|direccion|vencimiento|guia|orden|forma|condicion|telefono|doc)[^:]{0,25}:|\s*\(?\b[12]\d{10}\b")
+NO_NOMBRE = re.compile(r"\d|:| - |\b(?:factura|electronica|ruc|agente|retencion|percepcion|direccion|domicilio|sucursal|av|calle|jr|urb|telefono|pagina|original|copia|nro)\b|r\.u\.c|^(?:(?:lima|peru|callao|cercado|de)\b\s*)+$")
 PREFIJO = re.compile(r"^(?:\d+(?:\.\d+)?\s+|(?:und|uni|unid|unidad(?:es)?|niu|zz)\b\.?\s*)+", re.IGNORECASE)
 COLA = re.compile(r"(?:[\s|]*(?:us\$|s/\.?|\$)?\s*(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2,})+[\s|]*$", re.IGNORECASE)
 
@@ -155,7 +161,30 @@ class _Lector:
                 nombre = re.sub(r"^(?:raz[oó]n social|emisor)\s*:\s*", "", original[: m.end()], flags=re.IGNORECASE).strip()
                 if len(nombre) - (m.end() - m.start()) > 2:
                     return nombre
+        # Bancos y personas no llevan S.A. ni S.A.C.: vale el único nombre en mayúsculas junto al RUC o al título.
+        cerca = {
+            j for i, l in enumerate(self.lineas) if ruc in l or re.search(r"factura .*electronica", l) for j in range(max(0, i - 2), i + 3)
+        }
+        nombres = {
+            self.originales[i] for i in cerca if i < min(len(self.lineas), self.receptor or len(self.lineas))
+            and self.originales[i].isupper() and " " in self.originales[i] and not NO_NOMBRE.search(self.lineas[i])
+        }
+        if len(nombres) == 1:
+            return nombres.pop()
         return f"Proveedor con RUC {ruc}"  # se puede cambiar con el nombre corto
+
+    def nombre_receptor(self) -> str:
+        """A quién se emite, o vacío. No impide leer la factura."""
+        for i, linea, m in ((i, l, m) for p in (RECEPTOR_NOMBRE, NOMBRE_RAZON) for i, l in enumerate(self.lineas) for m in p.finditer(l)):
+            if NO_RECEPTOR.search(linea[: m.start()]):
+                continue
+            original, desde = self.originales[i], m.end()
+            if desde >= len(linea) and i + 1 < len(self.lineas) and ":" not in self.lineas[i + 1]:
+                original, linea, desde = self.originales[i + 1], self.lineas[i + 1], 0
+            corte = OTRO_DATO.search(linea, desde)
+            if nombre := original[desde : corte.start() if corte else None].strip(" -|"):
+                return nombre
+        return ""
 
     def conceptos(self) -> tuple[str, ...]:
         inicio = next((i for i, l in enumerate(self.lineas) if re.search(r"\bdescripcion\b|\bdetalle\b|\bconcepto\b", l)), None)
@@ -177,6 +206,10 @@ class _Lector:
         return tuple(hallados) or ("(Concepto no leído del PDF)",)
 
 
+def leer_receptor(texto: str) -> str:
+    return _Lector(texto).nombre_receptor()
+
+
 def leer_general(texto: str) -> Factura:
     r = _Lector(texto)
     if not any("factura" in l for l in r.lineas):
@@ -189,7 +222,9 @@ def leer_general(texto: str) -> Factura:
     if faltan := [nombre for nombre, valor in datos.items() if valor is None]:
         raise DocumentoInvalido(f"No encontré su XML y en el PDF no pude leer con seguridad: {', '.join(faltan)}.")
     _, ruc, fecha, moneda, (importe, igv, total), pct = datos.values()
+    razon_legal, receptor = r.razon_legal(ruc), r.nombre_receptor()
     return Factura(
-        ruc=ruc, razon_legal=r.razon_legal(ruc), numero=numero[0], fecha=fecha, moneda=moneda, importe=importe, igv=igv,
+        ruc=ruc, razon_legal=razon_legal, numero=numero[0], fecha=fecha, moneda=moneda, importe=importe, igv=igv,
         total=total, pct_detraccion=pct, conceptos=r.conceptos(), origen="PDF", retencion=r.retencion(),
+        receptor=receptor if receptor != razon_legal else "",
     )

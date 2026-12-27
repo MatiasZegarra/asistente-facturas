@@ -163,3 +163,65 @@ def test_relee_los_pdf_guardados_con_un_lector_anterior(almacen, carpeta, monkey
     por_archivo = {f.archivo: f for f in almacen.facturas()}
     assert por_archivo["a.pdf"].concepto == g.VALIDAS[0].lineas[0][0] and por_archivo["a.pdf"].nombre == "Andina"
     assert por_archivo["borrado.pdf"].concepto == "mal"  # ya no se puede releer: se conserva
+
+
+@pytest.mark.parametrize("diseno", [*DISENOS, *CON_TABLA, "ejemplo"])
+def test_lee_a_quien_se_emite(tmp_path, diseno):
+    from asistente.lector_pdf import leer_conocido
+
+    texto = texto_de(tmp_path, g.VALIDAS[0], diseno)
+    assert (leer_conocido(texto) or leer_general(texto)).receptor == g.RECEPTOR[1]
+
+
+@pytest.mark.parametrize(
+    "linea, esperado",
+    [
+        ("Servicio al cliente: 0-800-1234\nCLIENTE : FONDO INVENTADO I CÓDIGO CLIENTE : 123", "FONDO INVENTADO I"),
+        ("Señores:\nFONDO INVENTADO I", "FONDO INVENTADO I"),
+        ("Señores:\nDirección: Calle 1", ""),
+        ("Nombre/Razón Social: FONDO INVENTADO I Dirección: Calle 1", "FONDO INVENTADO I"),
+        ("Nombre/Razón Social: ACME FICTICIA S.A.C.", ""),  # es el propio proveedor
+    ],
+)
+def test_formas_de_indicar_a_quien_se_emite(linea, esperado):
+    assert leer_general(BASE.replace("Señores: CLIENTE S.A.", linea)).receptor == esperado
+
+
+@pytest.mark.parametrize(
+    "encabezado, esperado",
+    [
+        ("Canales de pago\nCondiciones de pago\nRUC 20000000001\nFACTURA ELECTRÓNICA\nBANCO INVENTADO\nF001-77", "BANCO INVENTADO"),
+        ("RUC 20000000001\nFACTURA ELECTRÓNICA\nBANCO INVENTADO PERÚ\nF001-77", "BANCO INVENTADO PERÚ"),
+        ("LIMA PERÚ\nRUC 20000000001\nFACTURA ELECTRÓNICA\nF001-77", "Proveedor con RUC 20000000001"),
+        ("LIMA - LIMA\nAGENTE DE RETENCION\nRUC 20000000001\nFACTURA ELECTRÓNICA\nF001-77", "Proveedor con RUC 20000000001"),
+        ("BANCO INVENTADO\nOTRO NOMBRE\nRUC 20000000001\nFACTURA ELECTRÓNICA\nF001-77", "Proveedor con RUC 20000000001"),
+    ],
+)
+def test_nombre_sin_tipo_de_sociedad(encabezado, esperado):
+    base = BASE.replace("ACME FICTICIA S.A.C.\nRUC 20000000001\nFACTURA ELECTRÓNICA\nF001-77", encabezado)
+    assert leer_general(base).razon_legal == esperado
+
+
+def test_completa_a_quien_se_emite_en_lo_ya_guardado(almacen, carpeta, monkeypatch):
+    from asistente import procesador
+
+    (carpeta / "a.xml").write_bytes(g.xml(g.VALIDAS[0]))
+    g.pdf(g.VALIDAS[1], carpeta / "b.pdf", "carta")
+    with monkeypatch.context() as antes:
+        antes.setattr(procesador, "VERSION_LECTOR", 1)
+        procesar(carpeta, almacen)
+    almacen._db.execute("UPDATE facturas SET receptor = ''")
+    procesar(carpeta, almacen)
+    assert [f.receptor for f in almacen.facturas()] == [g.RECEPTOR[1]] * 2
+
+
+def test_abre_una_base_anterior_sin_la_columna(tmp_path):
+    from asistente.almacen import Almacen
+
+    a = Almacen(tmp_path / "vieja.db")
+    a.guardar_factura(leer_xml(g.xml(g.VALIDAS[0])), "a.xml")
+    a._db.execute("ALTER TABLE facturas DROP COLUMN receptor")
+    a.cerrar()
+    a = Almacen(tmp_path / "vieja.db")
+    assert [f.receptor for f in a.facturas()] == [""]
+    a.cerrar()

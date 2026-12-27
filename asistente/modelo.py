@@ -11,6 +11,15 @@ class DocumentoInvalido(Exception):
     """El documento no se puede usar. El mensaje es el motivo que ve la persona."""
 
 
+class NoEsFactura(DocumentoInvalido):
+    """Está bien fuera: es otro tipo de documento y no hay nada que corregir."""
+
+    PREFIJO = "No es una factura: "
+
+    def __init__(self, tipo: str):
+        super().__init__(f"{self.PREFIJO}{tipo}.")
+
+
 def normalizar_numero(numero: str) -> str:
     """F001-00000305 y F001-305 son la misma factura."""
     limpio = re.sub(r"\s+", "", numero).upper()
@@ -32,6 +41,7 @@ class Factura:
     conceptos: tuple[str, ...]
     origen: str  # "XML" o "PDF"
     retencion: bool = False
+    receptor: str = ""  # a quién se emite; vacío si no se pudo leer
 
     @property
     def clave(self) -> str:

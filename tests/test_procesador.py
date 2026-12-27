@@ -33,7 +33,7 @@ def test_casos_a_revision(almacen, carpeta):
     poner(carpeta, "e.xml", g.VALIDAS[0])
     r = procesar(carpeta, almacen)
     assert numeros(almacen) == ["F001-0298"]
-    assert set(motivos(almacen)) == {"a.xml", "b.xml", "c.xml", "d.xml"} and r.revisar == 4
+    assert set(motivos(almacen)) == {"a.xml", "b.xml", "c.xml", "d.xml"} and r.revisar == 3  # la nota de crédito no es una factura
 
 
 def test_duplicada_igual_se_guarda_una_vez(almacen, carpeta):

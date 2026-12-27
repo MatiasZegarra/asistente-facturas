@@ -7,7 +7,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from .modelo import Factura
+from .modelo import Factura, NoEsFactura
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS proveedores (
@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS facturas (
     id INTEGER PRIMARY KEY, ruc TEXT NOT NULL REFERENCES proveedores(ruc),
     numero TEXT NOT NULL, clave TEXT NOT NULL, fecha TEXT NOT NULL, moneda TEXT NOT NULL,
     importe INTEGER NOT NULL, igv INTEGER NOT NULL, total INTEGER NOT NULL,
-    pct_detraccion TEXT NOT NULL, origen TEXT NOT NULL, archivo TEXT NOT NULL,
+    pct_detraccion TEXT NOT NULL, origen TEXT NOT NULL, archivo TEXT NOT NULL, receptor TEXT NOT NULL DEFAULT '',
     UNIQUE (ruc, clave)
 );
 CREATE INDEX IF NOT EXISTS facturas_fecha ON facturas(fecha);
@@ -65,6 +65,11 @@ class Archivo:
     motivo: str | None
     factura_id: int | None
 
+    @property
+    def ajeno(self) -> bool:
+        """Es otro tipo de documento: está bien fuera y no hay que revisarlo."""
+        return self.estado == "revisar" and (self.motivo or "").startswith(NoEsFactura.PREFIJO)
+
 
 class Almacen:
     def __init__(self, ruta: Path):
@@ -73,6 +78,8 @@ class Almacen:
         self._db.execute("PRAGMA foreign_keys = ON")
         self._db.create_function("plano", 1, plano, deterministic=True)
         self._db.executescript(ESQUEMA)
+        if "receptor" not in {c["name"] for c in self._db.execute("PRAGMA table_info(facturas)")}:  # base de una versión anterior
+            self._db.execute("ALTER TABLE facturas ADD COLUMN receptor TEXT NOT NULL DEFAULT ''")
 
     def cerrar(self) -> None:
         self._db.close()
@@ -112,7 +119,7 @@ class Almacen:
                 numero=r["numero"], fecha=date.fromisoformat(r["fecha"]), moneda=r["moneda"],
                 importe=Decimal(r["importe"]) / 100, igv=Decimal(r["igv"]) / 100, total=Decimal(r["total"]) / 100,
                 pct_detraccion=Decimal(r["pct_detraccion"]), conceptos=tuple(lineas.get(r["id"], ())),
-                origen=r["origen"], archivo=r["archivo"],
+                origen=r["origen"], archivo=r["archivo"], receptor=r["receptor"],
             )
             for r in filas
         ]
@@ -139,15 +146,18 @@ class Almacen:
             (f.ruc, f.razon_legal, f.origen == "XML"),  # el nombre leído de un PDF es menos fiable
         )
         cursor = self._db.execute(
-            "INSERT INTO facturas (ruc, numero, clave, fecha, moneda, importe, igv, total, pct_detraccion, origen, archivo) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO facturas (ruc, numero, clave, fecha, moneda, importe, igv, total, pct_detraccion, origen, archivo, receptor) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (f.ruc, f.numero, f.clave, f.fecha.isoformat(), f.moneda, _centimos(f.importe), _centimos(f.igv),
-             _centimos(f.total), str(f.pct_detraccion), f.origen, archivo),
+             _centimos(f.total), str(f.pct_detraccion), f.origen, archivo, f.receptor),
         )
         self._db.executemany(
             "INSERT INTO lineas VALUES (?, ?, ?)", [(cursor.lastrowid, i, c) for i, c in enumerate(f.conceptos)]
         )
         return cursor.lastrowid
+
+    def poner_receptor(self, factura_id: int, receptor: str) -> None:
+        self._db.execute("UPDATE facturas SET receptor = ? WHERE id = ?", (receptor, factura_id))
 
     def cambiar_archivo_origen(self, factura_id: int, archivo: str) -> None:
         self._db.execute("UPDATE facturas SET archivo = ? WHERE id = ?", (archivo, factura_id))
@@ -155,6 +165,10 @@ class Almacen:
     def archivos(self, estado: str | None = None) -> list[Archivo]:
         filas = self._db.execute("SELECT * FROM archivos WHERE ? IS NULL OR estado = ? ORDER BY ruta", (estado, estado))
         return [Archivo(**dict(r)) for r in filas]
+
+    def sin_leer(self) -> list[Archivo]:
+        """Facturas, o posibles facturas, que no se pudieron usar."""
+        return [a for a in self.archivos("revisar") if not a.ajeno]
 
     def guardar_archivo(self, a: Archivo) -> None:
         self._db.execute(

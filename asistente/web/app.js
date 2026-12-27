@@ -3,11 +3,12 @@ const $ = (id) => document.getElementById(id);
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const MONEDA = { USD: ["Dólares", "US$"], PEN: ["Soles", "S/"] };
 const COLUMNAS = {
-  numero: "Nro. de factura", fecha: "Fecha de emisión", nombre: "Razón social", ruc: "RUC", concepto: "Concepto", moneda: "Moneda",
+  numero: "Nro. de factura", fecha: "Fecha de emisión", nombre: "Razón social", receptor: "Emitida a", ruc: "RUC", concepto: "Concepto", moneda: "Moneda",
   importe: "Importe", igv: "IGV", total: "Importe total", detraccion: "Detracción", retencion: "Retención", neto: "Monto neto",
 };
 const GRUPO = { nombre: "Razón social", moneda: "Moneda", facturas: "Facturas", total: "Importe total", neto: "Monto neto" };
-const RESUMEN = ["numero", "fecha", "nombre", "concepto", "total", "neto"];
+const RESUMEN = ["numero", "fecha", "nombre", "receptor", "concepto", "total", "neto"];
+const LARGOS = new Set(["concepto", "nombre", "receptor"]);
 const NUMEROS = new Set(["importe", "igv", "total", "detraccion", "retencion", "neto", "facturas"]);
 const VACIO = {
   desde: null, hasta: null, moneda: null, proveedor: null, numero: null, con_detraccion: null,
@@ -72,12 +73,12 @@ function valor(k, r) {
   return NUMEROS.has(k) ? dinero(r[k]) : r[k];
 }
 function tabla(filas, columnas, etiquetas, abrible) {
-  const clase = (k, i) => ` class="${NUMEROS.has(k) ? "n" : ""}${k === "concepto" || k === "nombre" ? " con" : ""}${i ? "" : " pin"}"`;
+  const clase = (k, i) => ` class="${NUMEROS.has(k) ? "n" : ""}${LARGOS.has(k) ? " con" : ""}${i ? "" : " pin"}"`;
   const cabecera = columnas.map((k, i) => `<th scope="col"${clase(k, i)}>${etiquetas[k]}</th>`).join("");
   const cuerpo = filas.map((r) => {
     const celdas = columnas.map((k, i) => {
       const v = esc(valor(k, r));
-      return `<td${clase(k, i)}${k === "concepto" || k === "nombre" ? ` title="${v}"` : ""}>${abrible && !i ? `<button>${v}</button>` : v}</td>`;
+      return `<td${clase(k, i)}${LARGOS.has(k) ? ` title="${v}"` : ""}>${abrible && !i ? `<button>${v}</button>` : v}</td>`;
     });
     return `<tr${abrible ? ` data-f="${r.id}"` : ""}>${celdas.join("")}</tr>`;
   });
@@ -271,7 +272,7 @@ function ficha(b, id, fila) {
     ${linea("Importe", `${s} ${dinero(r.importe)}`)}${linea("+ IGV", dinero(r.igv))}${linea("Importe total", `${s} ${dinero(r.total)}`, "t")}
     ${linea(`− Detracción (${Number(r.pct_detraccion) ? `${esc(r.pct_detraccion)}%` : "no aplica"})`, dinero(r.detraccion))}
     ${linea("− Retención", dinero(r.retencion))}${linea("Monto neto", `${s} ${dinero(r.neto)}`, "f")}</dl>
-    <h3>Datos de la factura</h3><dl class="da">${linea("Emisión", dia(r.fecha))}${linea("RUC", esc(r.ruc))}${linea("Concepto", esc(r.concepto))}</dl>
+    <h3>Datos de la factura</h3><dl class="da">${linea("Emisión", dia(r.fecha))}${linea("RUC", esc(r.ruc))}${linea("Emitida a", esc(r.receptor || "No se pudo leer"))}${linea("Concepto", esc(r.concepto))}</dl>
     <h3>Origen</h3><dl class="da">${linea(`Leída del ${esc(r.origen)}`, esc(r.archivo))}${r.pdf ? linea("PDF", `<a href="/api/facturas/${r.id}/pdf" target="_blank" rel="noopener">Ver el PDF</a>`) : ""}</dl>
     ${r.origen === "PDF" ? '<p class="nota">No hay XML de esta factura. Comprueba los datos con el PDF.</p>' : ""}
     ${r.diferencia ? `<p class="nota">${esc(r.diferencia)}</p>` : ""}
@@ -315,7 +316,9 @@ function pintarEstado() {
   $("bar").max = p.cantidad || 1;
   $("bar").value = p.actual;
   $("rev").hidden = !estado.revisar;
-  $("rev").textContent = `Revisar ${plural(estado.revisar, "documento", "documentos")}`;
+  $("rev").textContent = `Revisar ${plural(estado.revisar, "factura", "facturas")}`;
+  $("aje").hidden = !estado.ajenos;
+  $("aje").textContent = plural(estado.ajenos, "documento no es factura", "documentos no son facturas");
   $("aus").hidden = !p.ausentes.length;
   $("aus").textContent = `${plural(p.ausentes.length, "archivo ya no está", "archivos ya no están")}`;
   $("proc").disabled = p.activo || Boolean(estado.aviso);
@@ -375,17 +378,19 @@ $("proc").onclick = async () => {
   }
   await seguirProceso();
 };
-$("rev").onclick = async () => {
+const grupo = (t, p, l) => (l.length ? `<h3>${t}</h3><p>${p}</p><ul class="lista">${l.map((x) => `<li><strong>${esc(x.archivo)}</strong><br>${esc(x.motivo)}</li>`).join("")}</ul>` : "");
+async function mostrarApartados(titulo, contenido) {
   try {
-    const lista = await json("/api/revisar");
-    const grupo = (t, p, l) => (l.length ? `<h3>${t}</h3><p>${p}</p><ul class="lista">${l.map((x) => `<li><strong>${esc(x.archivo)}</strong><br>${esc(x.motivo)}</li>`).join("")}</ul>` : "");
-    dialogo("Documentos para revisar",
-      grupo("No se usan", "No aparecen en los resultados ni en los totales. Corrige o reemplaza el archivo y vuelve a procesar la carpeta.", lista.filter((x) => !x.usada)) +
-      grupo("El PDF no coincide con el XML", "La factura sí aparece, con los datos del XML.", lista.filter((x) => x.usada)));
+    dialogo(titulo, contenido(await json("/api/revisar")));
   } catch (e) {
-    dialogo("Documentos para revisar", `<p>${esc(e.message)}</p>`);
+    dialogo(titulo, `<p>${esc(e.message)}</p>`);
   }
-};
+}
+$("rev").onclick = () => mostrarApartados("Facturas por revisar", (lista) =>
+  grupo("No se usan", "No aparecen en los resultados ni en los totales. Corrige o reemplaza el archivo y vuelve a procesar la carpeta.", lista.filter((x) => !x.usada && !x.ajeno)) +
+  grupo("El PDF no coincide con el XML", "La factura sí aparece, con los datos del XML.", lista.filter((x) => x.usada)));
+$("aje").onclick = () => mostrarApartados("No son facturas", (lista) =>
+  grupo("Documentos apartados", "No entran en los resultados ni en los totales. No tienes que hacer nada.", lista.filter((x) => x.ajeno)));
 $("aus").onclick = () => dialogo("Archivos que ya no están", `<p>Sus facturas se conservan en la aplicación.</p><ul class="lista">${estado.proceso.ausentes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`);
 $("nueva").onclick = () => {
   document.body.classList.add("ini");

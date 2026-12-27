@@ -8,13 +8,30 @@ from decimal import Decimal, InvalidOperation
 import pdfplumber
 
 from .almacen import plano
-from .modelo import DocumentoInvalido, Factura, normalizar_numero
+from .lector_general import leer_receptor
+from .modelo import DocumentoInvalido, Factura, NoEsFactura, normalizar_numero
 
 # Sus avisos podrían incluir texto de la factura.
 logging.getLogger("pdfminer").setLevel(logging.CRITICAL)
 PAGINAS = 20
 MONTO = r"(?:US\$|S/)\s*([\d,]+\.\d{2})"
 NOTA = re.compile(r"^\W*nota de (?:credito|debito)", re.MULTILINE)
+# Títulos de otros documentos, en sus primeros renglones. «Recibo: 123» es un dato, no un título.
+RECIBO = re.compile(r"^\W*(recibo|(?:constancia|comprobante) de (?:pago|transferencia|deposito|operacion|retencion|percepcion)|voucher|boleta de venta)\b(?!\s*:)")
+TITULO_FACTURA = re.compile(r"\bfactura\b.{0,12}\belectronica\b|^\W*factura\W*$", re.MULTILINE)
+RENGLONES_TITULO = 10
+
+
+def tipo_ajeno(texto: str) -> str | None:
+    """Qué otro documento es. None si es una factura o si hay dudas: así no se esconde una factura."""
+    limpio = plano(texto)
+    if TITULO_FACTURA.search(limpio):
+        return None
+    if NOTA.search(limpio):
+        return "nota de crédito o débito"
+    titulos = (RECIBO.match(l) for l in [l for l in limpio.splitlines() if l.strip()][:RENGLONES_TITULO])
+    return next((m[1].replace("deposito", "depósito").replace("operacion", "operación").replace("retencion", "retención")
+                 .replace("percepcion", "percepción") for m in titulos if m), None)
 
 
 def leer_texto(datos: bytes) -> str:
@@ -25,8 +42,10 @@ def leer_texto(datos: bytes) -> str:
         raise DocumentoInvalido("El PDF está dañado o protegido con contraseña.") from None
     if not texto.strip():
         raise DocumentoInvalido("El PDF no tiene texto: parece escaneado.")
-    if NOTA.search(plano(texto)):
-        raise DocumentoInvalido("Es una nota de crédito o débito, no una factura.")
+    if tipo := tipo_ajeno(texto):
+        raise NoEsFactura(tipo)
+    if NOTA.search(plano(texto)):  # también tiene título de factura
+        raise DocumentoInvalido("Parece una nota de crédito o débito, pero también menciona una factura electrónica.")
     return texto
 
 
@@ -57,7 +76,7 @@ def _diseno_ejemplo(texto: str) -> Factura | None:
             moneda={"DÓLARES AMERICANOS": "USD", "SOLES": "PEN"}.get(moneda, moneda),
             importe=dinero(importe), igv=dinero(igv), total=dinero(total),
             pct_detraccion=Decimal(dato(r"^OPERACIÓN SUJETA A DETRACCIÓN: ([\d.]+)%$") or 0) / 100,
-            conceptos=conceptos, origen="PDF", retencion="retencion" in plano(texto),
+            conceptos=conceptos, origen="PDF", retencion="retencion" in plano(texto), receptor=leer_receptor(texto),
         )
     except (ValueError, InvalidOperation):
         return None

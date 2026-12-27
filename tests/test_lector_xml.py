@@ -44,8 +44,8 @@ def test_neto_usa_el_porcentaje_y_no_los_soles():
     [
         (g.xml(g.VALIDAS[0])[:400], "dañado"),
         (b"", "dañado"),
-        (g.xml(g.NOTA_CREDITO), "no admitido"),
-        (g.xml(g.VALIDAS[0]).replace(b"<cbc:InvoiceTypeCode>01", b"<cbc:InvoiceTypeCode>03"), "no admitido"),
+        (g.xml(g.NOTA_CREDITO), "No es una factura: nota de crédito"),
+        (g.xml(g.VALIDAS[0]).replace(b"<cbc:InvoiceTypeCode>01", b"<cbc:InvoiceTypeCode>03"), "No es una factura: boleta"),
         (g.xml(g.VALIDAS[0]).replace(b"2026-10-06", b"ayer"), "fecha"),
         (g.xml(g.VALIDAS[0]).replace(b">850.00</cbc:LineExtensionAmount><cbc:Pay", b">x</cbc:LineExtensionAmount><cbc:Pay"), "importe"),
         (g.xml(g.VALIDAS[0]).replace(b"<cbc:ID>F001-0298</cbc:ID>", b""), "número"),
@@ -64,3 +64,7 @@ def test_no_resuelve_entidades_externas(tmp_path):
     malo = g.xml(g.VALIDAS[0]).replace(b"<Invoice ", dtd + b"<Invoice ", 1).replace(b"Servicio de internet", b"&x;")
     with pytest.raises(DocumentoInvalido, match="DTD"):
         leer_xml(malo)
+
+
+def test_a_quien_se_emite():
+    assert leer_xml(g.xml(g.VALIDAS[0])).receptor == g.RECEPTOR[1]

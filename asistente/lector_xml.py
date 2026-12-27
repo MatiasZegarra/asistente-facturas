@@ -4,13 +4,13 @@ from decimal import Decimal, InvalidOperation
 
 from lxml import etree
 
-from .modelo import DocumentoInvalido, Factura
+from .modelo import DocumentoInvalido, Factura, NoEsFactura
 
 NS = {
     "cac": "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2",
     "cbc": "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2",
 }
-NO_ADMITIDOS = {"CreditNote": "nota de crédito", "DebitNote": "nota de débito"}
+OTROS = {"CreditNote": "nota de crédito", "DebitNote": "nota de débito", "ApplicationResponse": "constancia de recepción de SUNAT"}
 CODIGO_RETENCION = "62"
 
 
@@ -63,8 +63,10 @@ def leer_xml(contenido: bytes) -> Factura:
 
     tipo = etree.QName(raiz).localname
     if tipo != "Invoice":
-        raise DocumentoInvalido(f"Tipo no admitido: {NO_ADMITIDOS.get(tipo, tipo)}.")
+        raise NoEsFactura(OTROS[tipo]) if tipo in OTROS else DocumentoInvalido(f"Tipo no admitido: {tipo}.")
     codigo = _texto(raiz, "cbc:InvoiceTypeCode")
+    if codigo == "03":
+        raise NoEsFactura("boleta de venta")
     if codigo != "01":
         raise DocumentoInvalido(f"Tipo no admitido: comprobante {codigo or 'sin código'}.")
 
@@ -92,4 +94,5 @@ def leer_xml(contenido: bytes) -> Factura:
             _texto(c, "cbc:AllowanceChargeReasonCode") == CODIGO_RETENCION for c in raiz.findall("cac:AllowanceCharge", NS)
         ),
         origen="XML",
+        receptor=_texto(raiz, "cac:AccountingCustomerParty/cac:Party/cac:PartyLegalEntity/cbc:RegistrationName"),
     )

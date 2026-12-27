@@ -1,4 +1,4 @@
-"""Crea el Excel de 15 columnas con el formato de trabajo habitual."""
+"""Crea el Excel con las 15 columnas de trabajo habituales y, al final, a quién se emite."""
 import io
 import math
 import textwrap
@@ -13,8 +13,9 @@ from .consultas import Filtros, Resultado, describir
 CABECERAS = (
     "NRO. DE FACTURA", "FECHA DE EMISIÓN", "RAZÓN SOCIAL", "RUC", "CONCEPTO", "MONEDA", "IMPORTE", "IGV",
     "IMPORTE TOTAL", "DETRACCIÓN (12%)", "RETENCIÓN", "MONTO NETO", "ESTATUS", "FECHA DE PAGO", "COMENTARIOS",
+    "EMITIDA A",
 )
-ANCHOS = (14, 12, 24, 13, 40, 10, 13, 12, 13, 13, 12, 13, 12, 12, 40)
+ANCHOS = (14, 12, 24, 13, 40, 10, 13, 12, 13, 13, 12, 13, 12, 12, 40, 28)
 RESALTADAS = {"MONTO NETO", "FECHA DE PAGO"}
 MONEDA_EXCEL = {"USD": "DÓLARES", "PEN": "SOLES"}
 MONTO = '_-* #,##0.00_-;\\-* #,##0.00_-;_-* "-"??_-;_-@_-'
@@ -60,7 +61,7 @@ def crear_excel(almacen: Almacen, resultado: Resultado, filtros: Filtros, pregun
         hoja.write_string(0, c, texto, f_resaltado if texto in RESALTADAS else f_titulo)
     for i, f in enumerate(resultado.facturas, 1):
         n = i + 1  # número de fila en Excel
-        hoja.set_row(i, _alto((f.nombre, ANCHOS[2]), (f.concepto, ANCHOS[4])))
+        hoja.set_row(i, _alto((f.nombre, ANCHOS[2]), (f.concepto, ANCHOS[4]), (f.receptor, ANCHOS[15])))
         hoja.write_string(i, 0, f.numero, f_centro)
         hoja.write_datetime(i, 1, datetime.combine(f.fecha, datetime.min.time()), f_fecha)
         hoja.write_string(i, 2, f.nombre, f_nombre)
@@ -81,6 +82,7 @@ def crear_excel(almacen: Almacen, resultado: Resultado, filtros: Filtros, pregun
         hoja.write_formula(i, 11, f"=I{n}-J{n}-K{n}", f_monto, float(f.neto))
         for c in (12, 13, 14):
             hoja.write_blank(i, c, None, f_fecha if c == 13 else f_centro)
+        hoja.write_string(i, 15, f.receptor, f_nombre)
     ultima = len(resultado.facturas) + 1
     hoja.autofilter(0, 0, ultima - 1, len(CABECERAS) - 1)
 
@@ -112,7 +114,7 @@ def crear_excel(almacen: Almacen, resultado: Resultado, filtros: Filtros, pregun
         ("Pregunta", pregunta or "(sin texto: se usaron los menús)"),
         *describir(almacen, filtros),
         ("Facturas encontradas", len(resultado.facturas)),
-        ("Documentos para revisar, no incluidos", len(almacen.archivos("revisar"))),
+        ("Documentos para revisar, no incluidos", len(almacen.sin_leer())),
         ("Creado el", datetime.now().strftime("%d/%m/%Y %H:%M")),
     ]
     f_izquierda = libro.add_format({**base, "num_format": "0", "align": "left"})

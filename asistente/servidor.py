@@ -82,11 +82,12 @@ def _factura(f: FacturaGuardada, pdf: str | None = None, diferencia: str | None 
         "total": _dinero(f.total), "pct_detraccion": f"{(f.pct_detraccion * 100).normalize():f}",
         "detraccion": _dinero(f.detraccion), "retencion": "0.00", "neto": _dinero(f.neto),
         "origen": f.origen, "archivo": f.archivo, "pdf": pdf, "diferencia": diferencia,
+        "receptor": f.receptor,
     }
 
 
 def _por_revisar(a: Almacen) -> list[Archivo]:
-    """Los que no se pudieron usar y los PDF que no coinciden con su XML."""
+    """Los que no se usan y los PDF que no coinciden con su XML."""
     return [x for x in a.archivos() if x.motivo]
 
 
@@ -129,9 +130,10 @@ def crear_app(config: Configuracion) -> FastAPI:
         existe = config.carpeta_facturas.is_dir()
         with almacen() as a:
             facturas, conocidos = a.facturas(), {x.ruta for x in a.archivos()}
-            revisar, proveedores = len(_por_revisar(a)), a.proveedores()
+            apartados, proveedores = _por_revisar(a), a.proveedores()
+            ajenos = sum(x.ajeno for x in apartados)
         return {
-            "demo": config.demo, "facturas": len(facturas), "revisar": revisar,
+            "demo": config.demo, "facturas": len(facturas), "revisar": len(apartados) - ajenos, "ajenos": ajenos,
             "nuevos": len(archivos_de(config.carpeta_facturas).keys() - conocidos) if existe else 0,
             "aviso": None if existe else f"No existe la carpeta {config.carpeta_facturas}",
             "meses": sorted({f.fecha.isoformat()[:7] for f in facturas}, reverse=True),
@@ -166,7 +168,7 @@ def crear_app(config: Configuracion) -> FastAPI:
     @app.get("/api/revisar")
     def revisar() -> list[dict]:
         with almacen() as a:
-            return [{"archivo": x.ruta, "motivo": x.motivo, "usada": x.estado == "leido"} for x in _por_revisar(a)]
+            return [{"archivo": x.ruta, "motivo": x.motivo, "usada": x.estado == "leido", "ajeno": x.ajeno} for x in _por_revisar(a)]
 
     @app.post("/api/buscar")
     def buscar_facturas(b: Busqueda) -> dict:

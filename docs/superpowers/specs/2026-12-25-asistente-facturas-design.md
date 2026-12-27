@@ -19,7 +19,7 @@ Buscar facturas electrónicas de SUNAT escribiendo con palabras propias y descar
 | Fuente de los datos | XML; PDF como respaldo |
 | Montos y filtros | Código y SQLite, nunca la IA |
 | Pantalla | Asistente (`docs/maquetas/asistente.html`), con resumen de 6 columnas |
-| Excel | Siempre las 15 columnas |
+| Excel | Siempre las 15 columnas y, al final, "Emitida a" (añadida el 2026-12-26) |
 | Detracción | Con decimales, en la moneda de la factura |
 | Desarrollo | Mac con facturas ficticias; uso real en Windows |
 | Código | Repositorio privado; público como portafolio después de revisarlo |
@@ -65,6 +65,7 @@ La ruta indicada es la del XML UBL. "Comprobado" significa que coincidió con la
 | 11 | Retención | 0; si un XML la indica, la factura va a revisión hasta definir la regla | Siempre 0 o vacía en el Excel |
 | 12 | Monto neto | Fórmula: total − detracción − retención | Sí |
 | 13-15 | Estatus, fecha de pago, comentarios | Encabezado con celdas vacías | No aplica |
+| 16 | Emitida a | Nombre legal del receptor (`AccountingCustomerParty`); en PDF, junto a "Señores" o "Cliente" | No |
 
 El monto de detracción del XML viene en soles aunque la factura sea en dólares. Por eso se usa el porcentaje y no ese monto.
 

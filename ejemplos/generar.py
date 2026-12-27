@@ -258,7 +258,12 @@ def pdf(f: Ficticia, ruta: Path, diseno: str = "ejemplo") -> None:
     dinero = lambda v: f"{simbolo} {v:,.2f}"
     dia = "-".join(reversed(f.fecha.split("-")))
     ruc, nombre = PROVEEDORES[f.proveedor]
-    if diseno == "desconocido":
+    if diseno == "recibo":  # menciona una factura, pero no lo es
+        filas = [
+            "BANCO INVENTADO", "CONSTANCIA DE PAGO", f"Pago de la factura {f.numero}", f"Beneficiario: {nombre}", f"RUC {ruc}",
+            f"Fecha: {dia}", f"Total {dinero(f.monto_total)}",
+        ]
+    elif diseno == "desconocido":
         filas = ["Resumen de consumo", f"Documento {f.numero}", f"A pagar {dinero(f.monto_total)}"]
     elif diseno in ("etiquetas", "columnas", "carta"):
         filas = _filas(f, diseno)
@@ -327,6 +332,7 @@ def escribir(carpeta: Path) -> None:
     distinta = replace(VALIDAS[4], lineas=(("Alquiler de equipos de red", "330.00"),))
     (carpeta / "version-distinta-F001-0306.xml").write_bytes(xml(distinta))
     (carpeta / "danado.xml").write_bytes(xml(VALIDAS[0])[:400])
+    pdf(VALIDAS[3], carpeta / "constancia-de-pago.pdf", "recibo")
     pdf(replace(SOLO_PDF, numero="E001-99"), carpeta / "diseno-desconocido.pdf", "desconocido")
 
 
