@@ -20,7 +20,9 @@ from .dominio.busqueda import COLUMNAS, Filtros, Total
 from .dominio.documento import Archivo, FacturaGuardada
 from .exportador import crear_excel
 from .interprete import Interprete
-from .procesador import archivos_de, procesar
+from .adaptadores.salida.carpeta import CarpetaLocal
+from .adaptadores.salida.lectores.documentos import LectorLocal
+from .aplicacion.procesar import procesar
 
 registro = logging.getLogger(__name__)
 WEB = Path(__file__).parent / "web"
@@ -114,6 +116,7 @@ def crear_app(config: Configuracion) -> FastAPI:
     proceso = Proceso()
     interprete = Interprete(config.modelo)
     candado = threading.Lock()
+    carpeta, lector = CarpetaLocal(config.carpeta_facturas), LectorLocal()
     config.carpeta_datos.mkdir(parents=True, exist_ok=True)
 
     @contextmanager
@@ -140,15 +143,15 @@ def crear_app(config: Configuracion) -> FastAPI:
     @app.get("/api/estado")
     def estado() -> dict:
         avance = asdict(proceso)  # primero: si dice que terminó, lo que se lee después está completo
-        existe = config.carpeta_facturas.is_dir()
+        existe = carpeta.existe()
         with almacen() as a:
             facturas, conocidos = a.facturas(), {x.ruta for x in a.archivos()}
             apartados, proveedores = _por_revisar(a), a.proveedores()
             ajenos = sum(x.ajeno for x in apartados)
         return {
             "demo": config.demo, "facturas": len(facturas), "revisar": len(apartados) - ajenos, "ajenos": ajenos,
-            "nuevos": len(archivos_de(config.carpeta_facturas).keys() - conocidos) if existe else 0,
-            "aviso": None if existe else f"No existe la carpeta {config.carpeta_facturas}",
+            "nuevos": len(set(carpeta.archivos()) - conocidos) if existe else 0,
+            "aviso": None if existe else f"No existe la carpeta {carpeta.nombre}",
             "meses": sorted({f.fecha.isoformat()[:7] for f in facturas}, reverse=True),
             "proveedores": [{"ruc": p["ruc"], "nombre": p["nombre"]} for p in proveedores],
             "proceso": avance,
@@ -160,7 +163,7 @@ def crear_app(config: Configuracion) -> FastAPI:
 
         try:
             with almacen() as a:
-                resumen = procesar(config.carpeta_facturas, a, avance)
+                resumen = procesar(carpeta, lector, a, avance)
             proceso.nuevas, proceso.ausentes = resumen.nuevas, tuple(resumen.ausentes)
         except Exception as error:
             registro.error("Fallo al procesar (%s)", type(error).__name__)
@@ -170,8 +173,8 @@ def crear_app(config: Configuracion) -> FastAPI:
 
     @app.post("/api/procesar", status_code=202)
     def iniciar_proceso() -> dict:
-        if not config.carpeta_facturas.is_dir():
-            raise HTTPException(409, f"No existe la carpeta {config.carpeta_facturas}")
+        if not carpeta.existe():
+            raise HTTPException(409, f"No existe la carpeta {carpeta.nombre}")
         with candado:
             if not proceso.activo:
                 proceso.__init__(activo=True)
@@ -193,11 +196,10 @@ def crear_app(config: Configuracion) -> FastAPI:
         }
 
     def enviar_pdf(relativa: str | None) -> FileResponse:
-        carpeta = config.carpeta_facturas.resolve()
-        ruta = (carpeta / relativa).resolve() if relativa else None
-        if ruta is None or not ruta.is_relative_to(carpeta) or not ruta.is_file():
+        ruta = carpeta.ubicar(relativa) if relativa else None
+        if ruta is None:
             raise HTTPException(404, "No encontré ese PDF. Vuelve a procesar la carpeta.")
-        return FileResponse(ruta, media_type="application/pdf", filename=ruta.name, content_disposition_type="inline")
+        return FileResponse(ruta, media_type="application/pdf", filename=Path(ruta).name, content_disposition_type="inline")
 
     @app.get("/api/facturas/{factura_id}/pdf")
     def ver_pdf(factura_id: int) -> FileResponse:

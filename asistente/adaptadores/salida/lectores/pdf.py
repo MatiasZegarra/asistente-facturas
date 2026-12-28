@@ -7,9 +7,9 @@ from decimal import Decimal, InvalidOperation
 
 import pdfplumber
 
-from .dominio.texto import plano
-from .lector_general import leer_receptor
-from .dominio.factura import DocumentoInvalido, Factura, NoEsFactura, normalizar_numero
+from ....dominio.texto import plano
+from .general import leer_receptor
+from ....dominio.factura import DocumentoInvalido, Factura, NoEsFactura, normalizar_numero
 
 # Sus avisos podrían incluir texto de la factura.
 logging.getLogger("pdfminer").setLevel(logging.CRITICAL)

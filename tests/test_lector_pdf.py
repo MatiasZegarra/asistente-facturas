@@ -4,10 +4,10 @@ from decimal import Decimal
 
 import pytest
 
-from asistente.lector_pdf import leer_conocido as leer_pdf, leer_texto, referencias
-from asistente.lector_xml import leer_xml
+from asistente.adaptadores.salida.lectores.pdf import leer_conocido as leer_pdf, leer_texto, referencias
+from asistente.adaptadores.salida.lectores.xml import leer_xml
 from asistente.dominio.factura import DocumentoInvalido
-from asistente.procesador import procesar
+from tests.piezas import procesar
 from ejemplos import generar as g
 
 F = g.VALIDAS[4]  # F001-0306, US$ 320.00
@@ -160,7 +160,7 @@ FACTURA_CON_DUDA = "Representación impresa de la factura electrónica"
     ],
 )
 def test_solo_aparta_lo_que_claramente_no_es_factura(texto, ajeno):
-    from asistente.lector_pdf import tipo_ajeno
+    from asistente.adaptadores.salida.lectores.pdf import tipo_ajeno
 
     assert (tipo_ajeno(texto) is not None) == ajeno
 

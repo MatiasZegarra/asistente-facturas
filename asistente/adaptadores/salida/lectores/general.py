@@ -6,9 +6,9 @@ import re
 from datetime import date
 from decimal import Decimal
 
-from .dominio.texto import plano
-from .dominio.factura import DocumentoInvalido, Factura
-from .dominio.validacion import TOLERANCIA
+from ....dominio.texto import plano
+from ....dominio.factura import DocumentoInvalido, Factura
+from ....dominio.validacion import TOLERANCIA
 
 DINERO = re.compile(r"(?<![\d.,])(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2}(?!\d|,\d|\.\d|\s*%)")
 IMPORTE = re.compile(r"\bop(?:eracion(?:es)?)?\.?\s*(?:gravad|exonerad|inafect)\w*|\bgravad[ao]s?\b|\bvalor (?:de )?venta\b|\bsub\s*-?\s*total\b|\bbase imponible\b")

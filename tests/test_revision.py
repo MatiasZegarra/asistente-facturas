@@ -3,11 +3,11 @@ from dataclasses import replace
 
 import pytest
 
-from asistente import procesador
-from asistente.lector_general import leer_general
-from asistente.lector_pdf import tipo_ajeno
-from asistente.procesador import procesar
-from asistente.tabla_pdf import leer_conceptos
+from asistente.adaptadores.salida.lectores import documentos
+from asistente.adaptadores.salida.lectores.general import leer_general
+from asistente.adaptadores.salida.lectores.pdf import tipo_ajeno
+from tests.piezas import procesar
+from asistente.adaptadores.salida.lectores.tabla import leer_conceptos
 from ejemplos import generar as g
 from tests.test_lector_general import BASE
 
@@ -68,7 +68,7 @@ def test_distingue_facturas_de_otros_documentos(texto, ajeno):
     ],
 )
 def test_nombre_de_a_quien_se_emite(linea, esperado):
-    from asistente.lector_general import leer_receptor
+    from asistente.adaptadores.salida.lectores.general import leer_receptor
 
     assert leer_receptor(BASE.replace(CLIENTE, linea)) == esperado
 
@@ -90,7 +90,7 @@ def test_un_distrito_no_es_la_razon_social(encabezado):
 
 
 def test_el_cliente_en_el_primer_renglon_no_es_el_proveedor():
-    from asistente.lector_general import _Lector
+    from asistente.adaptadores.salida.lectores.general import _Lector
 
     texto = "CLIENTE:\nJUAN PEREZ LOPEZ\nFACTURA ELECTRONICA\nRUC 20000000001"
     assert _Lector(texto).razon_legal("20000000001") == "Proveedor con RUC 20000000001"
@@ -153,7 +153,7 @@ def test_las_cuotas_no_son_conceptos(tmp_path):
 
 
 def version(monkeypatch, n):
-    monkeypatch.setattr(procesador, "VERSION_LECTOR", n)
+    monkeypatch.setattr(documentos, "VERSION_LECTOR", n)
 
 
 def poner(carpeta, nombre, f):
@@ -181,7 +181,7 @@ def test_al_releer_se_descarta_lo_que_ya_no_es_fiable(almacen, carpeta, monkeypa
     g.pdf(g.VALIDAS[0], carpeta / "a.pdf", "carta")
     procesar(carpeta, almacen)
     version(monkeypatch, 99)
-    monkeypatch.setattr(procesador, "leer_texto", lambda datos: BASE.replace(FECHA, ""))
+    monkeypatch.setattr(documentos, "leer_texto", lambda datos: BASE.replace(FECHA, ""))
     procesar(carpeta, almacen)
     assert almacen.facturas() == [] and len(almacen.sin_leer()) == 1
 
@@ -190,7 +190,7 @@ def test_al_releer_puede_cambiar_el_numero(almacen, carpeta, monkeypatch):
     g.pdf(g.VALIDAS[0], carpeta / "a.pdf", "carta")
     procesar(carpeta, almacen)
     version(monkeypatch, 99)
-    monkeypatch.setattr(procesador, "leer_texto", lambda datos: BASE)
+    monkeypatch.setattr(documentos, "leer_texto", lambda datos: BASE)
     procesar(carpeta, almacen)
     assert [f.numero for f in almacen.facturas()] == ["F001-77"]
 
@@ -200,7 +200,7 @@ def test_un_fallo_pasajero_al_releer_conserva_la_factura(almacen, carpeta, monke
     procesar(carpeta, almacen)
     version(monkeypatch, 99)
     with monkeypatch.context() as m:
-        m.setattr(procesador, "leer_texto", lambda datos: 1 / 0)
+        m.setattr(documentos, "leer_texto", lambda datos: 1 / 0)
         procesar(carpeta, almacen)
     assert len(almacen.facturas()) == 1
     procesar(carpeta, almacen)
@@ -211,7 +211,7 @@ def test_xml_que_falla_una_vez_libera_su_pdf(almacen, carpeta, monkeypatch):
     poner(carpeta, "a.xml", g.VALIDAS[5])
     g.pdf(g.VALIDAS[5], carpeta / "a.pdf", "otro")
     with monkeypatch.context() as m:
-        m.setattr(procesador, "leer_xml", lambda datos: 1 / 0)
+        m.setattr(documentos, "leer_xml", lambda datos: 1 / 0)
         procesar(carpeta, almacen)
     procesar(carpeta, almacen)
     assert almacen.archivos("revisar") == [] and len(almacen.pdfs()) == 1
@@ -221,7 +221,7 @@ def test_una_version_nueva_separa_recibos_unidos_por_error(almacen, carpeta, mon
     poner(carpeta, "a.xml", g.VALIDAS[3])
     g.pdf(g.VALIDAS[3], carpeta / "recibo.pdf", "recibo")
     with monkeypatch.context() as m:
-        m.setattr(procesador, "leer_texto", lambda datos: f"{g.VALIDAS[3].ruc} {g.VALIDAS[3].numero} 1,003.00")
+        m.setattr(documentos, "leer_texto", lambda datos: f"{g.VALIDAS[3].ruc} {g.VALIDAS[3].numero} 1,003.00")
         procesar(carpeta, almacen)
     assert len(almacen.pdfs()) == 1
     version(monkeypatch, 99)
@@ -240,7 +240,7 @@ def test_completa_el_receptor_en_otra_pasada(almacen, carpeta):
 def test_un_archivo_movido_actualiza_concepto_y_receptor(almacen, carpeta, monkeypatch):
     g.pdf(g.VALIDAS[0], carpeta / "a.pdf", "carta")
     with monkeypatch.context() as m:
-        m.setattr(procesador, "leer_conceptos", lambda datos: ("mal",))
+        m.setattr(documentos, "leer_conceptos", lambda datos: ("mal",))
         procesar(carpeta, almacen)
     almacen.poner_receptor(almacen.facturas()[0].id, "")
     (carpeta / "sub").mkdir()

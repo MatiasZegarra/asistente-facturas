@@ -1,10 +1,11 @@
 """Lo que la aplicación necesita del exterior. Los adaptadores lo cumplen por su forma, sin heredar."""
 from contextlib import AbstractContextManager
+from dataclasses import dataclass
 from typing import Protocol
 
 from ..dominio.busqueda import Filtros
 from ..dominio.documento import Archivo, FacturaGuardada
-from ..dominio.factura import Factura
+from ..dominio.factura import DocumentoInvalido, Factura
 
 
 class Repositorio(Protocol):
@@ -37,3 +38,35 @@ class Repositorio(Protocol):
     def proveedores(self) -> list[dict]: ...
     def conceptos(self) -> list[str]: ...
     def poner_nombre_corto(self, ruc: str, nombre: str) -> bool: ...
+
+
+class Carpeta(Protocol):
+    """Los documentos de la persona. Cada archivo se nombra por su ruta relativa, con «/»."""
+
+    nombre: str  # como la conoce la persona, para los avisos
+
+    def existe(self) -> bool: ...
+    def archivos(self) -> list[str]: ...
+    def leer(self, archivo: str) -> bytes | None:
+        """None si no se puede abrir."""
+    def ubicar(self, archivo: str) -> str | None:
+        """Ruta completa, o None si no existe o está fuera de la carpeta."""
+
+
+@dataclass(frozen=True)
+class LecturaPdf:
+    exacta: Factura | None  # leída con un diseño conocido
+    factura: Factura | None  # la exacta o, si no hay, la del lector general
+    dudas: DocumentoInvalido | None  # por qué el lector general no la pudo leer
+    posibles: list[tuple[str, str]]  # RUC y clave con los que buscar su XML
+    texto: str
+
+
+class LectorDocumentos(Protocol):
+    """Convierte documentos en facturas. Si no puede, lanza DocumentoInvalido con el motivo."""
+
+    version: int  # aumenta al mejorar la lectura de PDF
+
+    def leer_xml(self, datos: bytes) -> Factura: ...
+    def leer_pdf(self, datos: bytes) -> LecturaPdf: ...
+    def leer_conceptos(self, datos: bytes) -> tuple[str, ...]: ...

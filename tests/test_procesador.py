@@ -2,7 +2,7 @@ from dataclasses import replace
 
 import pytest
 
-from asistente.procesador import procesar
+from tests.piezas import procesar
 from ejemplos import generar as g
 
 
@@ -101,10 +101,10 @@ def test_renombrado_no_avisa(almacen, carpeta):
 
 
 def test_un_error_inesperado_no_detiene_al_resto(almacen, carpeta, monkeypatch):
-    from asistente import procesador
+    from asistente.adaptadores.salida.lectores import documentos
 
-    original = procesador.leer_xml
-    monkeypatch.setattr(procesador, "leer_xml", lambda b: 1 / 0 if b"F001-0306" in b else original(b))
+    original = documentos.leer_xml
+    monkeypatch.setattr(documentos, "leer_xml", lambda b: 1 / 0 if b"F001-0306" in b else original(b))
     poner(carpeta, "a.xml", g.VALIDAS[4])
     poner(carpeta, "b.xml", g.VALIDAS[0])
     procesar(carpeta, almacen)
@@ -142,10 +142,10 @@ def test_renombrado_y_luego_corregido(almacen, carpeta):
 @pytest.fixture
 def abiertos(monkeypatch):
     """Nombre de cada PDF que se abre para leerlo."""
-    from asistente import procesador
+    from asistente.aplicacion import procesar as caso
 
-    nombres, original = [], procesador._Lote.pdf
-    monkeypatch.setattr(procesador._Lote, "pdf", lambda lote, ruta, *r: nombres.append(ruta.name) or original(lote, ruta, *r))
+    nombres, original = [], caso._Lote.pdf
+    monkeypatch.setattr(caso._Lote, "pdf", lambda lote, ruta, *r: nombres.append(ruta) or original(lote, ruta, *r))
     return nombres
 
 
@@ -181,9 +181,9 @@ def test_un_apartado_que_cambia_se_vuelve_a_leer(con_apartados, carpeta, abierto
 
 
 def test_una_version_nueva_del_lector_vuelve_a_leer_todo(con_apartados, carpeta, abiertos, monkeypatch):
-    from asistente import procesador
+    from asistente.adaptadores.salida.lectores import documentos
 
-    monkeypatch.setattr(procesador, "VERSION_LECTOR", procesador.VERSION_LECTOR + 1)
+    monkeypatch.setattr(documentos, "VERSION_LECTOR", documentos.VERSION_LECTOR + 1)
     procesar(carpeta, con_apartados)
     assert set(abiertos) == {"recibo.pdf", "raro.pdf", "sin-xml.pdf"}
 
@@ -199,11 +199,11 @@ def test_quitar_un_xml_rechazado_libera_su_pdf(almacen, carpeta):
 
 
 def test_un_fallo_pasajero_se_reintenta(almacen, carpeta, monkeypatch):
-    from asistente import procesador
+    from asistente.adaptadores.salida.lectores import documentos
 
     g.pdf(g.VALIDAS[2], carpeta / "f.pdf", "carta")
     with monkeypatch.context() as m:
-        m.setattr(procesador, "leer_texto", lambda datos: 1 / 0)
+        m.setattr(documentos, "leer_texto", lambda datos: 1 / 0)
         procesar(carpeta, almacen)
     procesar(carpeta, almacen)
     assert numeros(almacen) == ["F001-0077"]

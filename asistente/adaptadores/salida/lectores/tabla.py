@@ -4,7 +4,7 @@ import re
 
 import pdfplumber
 
-from .dominio.texto import plano
+from ....dominio.texto import plano
 
 PAGINAS = 20
 DINERO = re.compile(r"(?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2,}$")

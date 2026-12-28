@@ -2,11 +2,11 @@ from dataclasses import replace
 
 import pytest
 
-from asistente.lector_general import leer_general
-from asistente.lector_pdf import leer_texto
-from asistente.lector_xml import leer_xml
+from asistente.adaptadores.salida.lectores.general import leer_general
+from asistente.adaptadores.salida.lectores.pdf import leer_texto
+from asistente.adaptadores.salida.lectores.xml import leer_xml
 from asistente.dominio.factura import DocumentoInvalido
-from asistente.procesador import procesar
+from tests.piezas import procesar
 from ejemplos import generar as g
 
 DISENOS = ["etiquetas", "columnas", "carta"]
@@ -85,9 +85,9 @@ def test_carpeta_solo_con_pdf(almacen, carpeta, diseno):
 
 
 def test_retencion_del_pdf_a_revision(almacen, carpeta, tmp_path, monkeypatch):
-    from asistente import procesador
+    from asistente.adaptadores.salida.lectores import documentos
 
-    monkeypatch.setattr(procesador, "leer_texto", lambda b: BASE + "\nRetención 3%: 3.54")
+    monkeypatch.setattr(documentos, "leer_texto", lambda b: BASE + "\nRetención 3%: 3.54")
     (carpeta / "a.pdf").write_bytes(b"x")
     procesar(carpeta, almacen)
     assert almacen.facturas() == [] and "retención" in almacen.archivos("revisar")[0].motivo
@@ -149,13 +149,13 @@ def test_porcentaje_delante_o_detras(texto):
 
 
 def test_relee_los_pdf_guardados_con_un_lector_anterior(almacen, carpeta, monkeypatch):
-    from asistente import procesador
+    from asistente.adaptadores.salida.lectores import documentos
 
     g.pdf(g.VALIDAS[0], carpeta / "a.pdf", "centrada")
     g.pdf(g.VALIDAS[1], carpeta / "borrado.pdf", "centrada")
     with monkeypatch.context() as antes:
-        antes.setattr(procesador, "VERSION_LECTOR", 0)
-        antes.setattr(procesador, "leer_conceptos", lambda datos: ("mal",))
+        antes.setattr(documentos, "VERSION_LECTOR", 0)
+        antes.setattr(documentos, "leer_conceptos", lambda datos: ("mal",))
         procesar(carpeta, almacen)
     almacen.poner_nombre_corto(g.VALIDAS[0].ruc, "Andina")
     (carpeta / "borrado.pdf").unlink()
@@ -167,7 +167,7 @@ def test_relee_los_pdf_guardados_con_un_lector_anterior(almacen, carpeta, monkey
 
 @pytest.mark.parametrize("diseno", [*DISENOS, *CON_TABLA, "ejemplo"])
 def test_lee_a_quien_se_emite(tmp_path, diseno):
-    from asistente.lector_pdf import leer_conocido
+    from asistente.adaptadores.salida.lectores.pdf import leer_conocido
 
     texto = texto_de(tmp_path, g.VALIDAS[0], diseno)
     assert (leer_conocido(texto) or leer_general(texto)).receptor == g.RECEPTOR[1]
@@ -203,12 +203,12 @@ def test_nombre_sin_tipo_de_sociedad(encabezado, esperado):
 
 
 def test_completa_a_quien_se_emite_en_lo_ya_guardado(almacen, carpeta, monkeypatch):
-    from asistente import procesador
+    from asistente.adaptadores.salida.lectores import documentos
 
     (carpeta / "a.xml").write_bytes(g.xml(g.VALIDAS[0]))
     g.pdf(g.VALIDAS[1], carpeta / "b.pdf", "carta")
     with monkeypatch.context() as antes:
-        antes.setattr(procesador, "VERSION_LECTOR", 1)
+        antes.setattr(documentos, "VERSION_LECTOR", 1)
         procesar(carpeta, almacen)
     almacen._db.execute("UPDATE facturas SET receptor = ''")
     procesar(carpeta, almacen)

@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from asistente.lector_xml import leer_xml
+from asistente.adaptadores.salida.lectores.xml import leer_xml
 from asistente.dominio.factura import DocumentoInvalido
 from ejemplos import generar as g
 

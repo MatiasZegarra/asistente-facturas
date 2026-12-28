@@ -14,7 +14,7 @@ from asistente.adaptadores.salida.sqlite.repositorio import RepositorioSQLite
 from asistente.configuracion import RAIZ, Configuracion, cargar
 from asistente.adaptadores.salida.sqlite.copias import CONSERVAR, copia_diaria
 from asistente.nombres import leer_nombres
-from asistente.procesador import procesar
+from tests.piezas import procesar
 from ejemplos import generar as g
 
 BATS = sorted(RAIZ.glob("*.bat"))

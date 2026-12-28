@@ -3,13 +3,17 @@ import inspect
 
 import pytest
 
+from asistente.adaptadores.salida.carpeta import CarpetaLocal
+from asistente.adaptadores.salida.lectores.documentos import LectorLocal
 from asistente.adaptadores.salida.sqlite.repositorio import RepositorioSQLite
 from asistente.aplicacion import puertos
 from asistente.dominio.busqueda import Filtros
 from ejemplos import generar as g
-from asistente.lector_xml import leer_xml
+from asistente.adaptadores.salida.lectores.xml import leer_xml
 
-PARES = [(puertos.Repositorio, RepositorioSQLite)]
+PARES = [
+    (puertos.Repositorio, RepositorioSQLite), (puertos.Carpeta, CarpetaLocal), (puertos.LectorDocumentos, LectorLocal),
+]
 
 
 @pytest.mark.parametrize("puerto, adaptador", PARES, ids=lambda c: c.__name__)
