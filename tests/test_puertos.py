@@ -4,7 +4,9 @@ import inspect
 import pytest
 
 from asistente.adaptadores.salida.carpeta import CarpetaLocal
+from asistente.adaptadores.salida.excel.exportador import ExportadorExcel
 from asistente.adaptadores.salida.lectores.documentos import LectorLocal
+from asistente.adaptadores.salida.ollama.modelo import Ollama
 from asistente.adaptadores.salida.sqlite.repositorio import RepositorioSQLite
 from asistente.aplicacion import puertos
 from asistente.dominio.busqueda import Filtros
@@ -13,6 +15,7 @@ from asistente.adaptadores.salida.lectores.xml import leer_xml
 
 PARES = [
     (puertos.Repositorio, RepositorioSQLite), (puertos.Carpeta, CarpetaLocal), (puertos.LectorDocumentos, LectorLocal),
+    (puertos.ModeloIA, Ollama), (puertos.Exportador, ExportadorExcel),
 ]
 
 
@@ -30,3 +33,16 @@ def test_el_repositorio_busca_con_filtros_y_por_id(almacen):
     assert almacen.factura(ids[2]).archivo == "2.xml" and almacen.factura(999) is None
     almacen.poner_receptor(ids[0], "")
     assert [f.id for f in almacen.sin_receptor()] == [ids[0]]
+
+
+def test_el_interprete_funciona_con_cualquier_modelo():
+    from datetime import date
+
+    from asistente.aplicacion.interpretar import Interprete
+
+    class Fijo:
+        def completar(self, instrucciones, texto, esquema):
+            return {"texto_concepto": "mantenimiento"}
+
+    r = Interprete(Fijo()).interpretar("lo relativo a mantenimiento", date(2026, 12, 15), [], [])
+    assert r.con_ia and r.filtros == Filtros(texto_concepto="mantenimiento")

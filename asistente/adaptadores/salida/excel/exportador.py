@@ -1,4 +1,4 @@
-"""Crea el Excel con las 15 columnas de trabajo habituales y, al final, a quién se emite."""
+"""Adaptador del puerto Exportador: crea el Excel con las 15 columnas de trabajo habituales y, al final, a quién se emite."""
 import io
 import math
 import textwrap
@@ -7,9 +7,7 @@ from decimal import Decimal
 
 import xlsxwriter
 
-from .adaptadores.salida.sqlite.repositorio import RepositorioSQLite
-from .aplicacion.buscar import describir
-from .dominio.busqueda import COLUMNAS, Filtros, Resultado
+from ....dominio.busqueda import COLUMNAS, Filtros, Resultado
 
 CABECERAS = (
     "NRO. DE FACTURA", "FECHA DE EMISIÓN", "RAZÓN SOCIAL", "RUC", "CONCEPTO", "MONEDA", "IMPORTE", "IGV",
@@ -39,7 +37,7 @@ def _alto(*celdas: tuple[str, int]) -> float:
     return min(409, max(21.6, 11.5 * lineas + 6))
 
 
-def crear_excel(almacen: RepositorioSQLite, resultado: Resultado, filtros: Filtros, pregunta: str, columnas: list[str] | None = None) -> bytes:
+def _crear(resultado: Resultado, filtros: Filtros, busqueda: list[tuple[str, str | int]], columnas: list[str] | None) -> bytes:
     """Sin `columnas` se usa el formato completo de trabajo."""
     elegidas = list(columnas or COLUMNAS)
     if MONTOS & set(elegidas) and "moneda" not in elegidas and len({f.moneda for f in resultado.facturas}) > 1:
@@ -132,15 +130,8 @@ def crear_excel(almacen: RepositorioSQLite, resultado: Resultado, filtros: Filtr
     hoja.hide_gridlines(2)
     hoja.set_column(0, 0, 36)
     hoja.set_column(1, 1, 60)
-    datos = [
-        ("Pregunta", pregunta or "(sin texto: se usaron los menús)"),
-        *describir(almacen, filtros),
-        ("Facturas encontradas", len(resultado.facturas)),
-        ("Documentos para revisar, no incluidos", len(almacen.sin_leer())),
-        ("Creado el", datetime.now().strftime("%d/%m/%Y %H:%M")),
-    ]
     f_izquierda = libro.add_format({**base, "num_format": "0", "align": "left"})
-    for i, (nombre, valor) in enumerate(datos):
+    for i, (nombre, valor) in enumerate(busqueda):
         hoja.set_row(i, _alto((nombre, 36), (str(valor), 60)))
         hoja.write_string(i, 0, nombre, f_texto)
         if isinstance(valor, int):
@@ -149,3 +140,8 @@ def crear_excel(almacen: RepositorioSQLite, resultado: Resultado, filtros: Filtr
             hoja.write_string(i, 1, valor, f_texto)
     libro.close()
     return salida.getvalue()
+
+
+class ExportadorExcel:
+    def crear(self, resultado: Resultado, filtros: Filtros, busqueda: list[tuple[str, str | int]], columnas: list[str] | None) -> bytes:
+        return _crear(resultado, filtros, busqueda, columnas)

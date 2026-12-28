@@ -3,7 +3,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Protocol
 
-from ..dominio.busqueda import Filtros
+from ..dominio.busqueda import Filtros, Resultado
 from ..dominio.documento import Archivo, FacturaGuardada
 from ..dominio.factura import DocumentoInvalido, Factura
 
@@ -70,3 +70,24 @@ class LectorDocumentos(Protocol):
     def leer_xml(self, datos: bytes) -> Factura: ...
     def leer_pdf(self, datos: bytes) -> LecturaPdf: ...
     def leer_conceptos(self, datos: bytes) -> tuple[str, ...]: ...
+
+
+class SinIA(Exception):
+    """El modelo no está disponible en este equipo."""
+
+
+class RespuestaInvalida(Exception):
+    """El modelo respondió algo que no se puede usar."""
+
+
+class ModeloIA(Protocol):
+    """Un modelo que se ejecuta en este equipo. Lanza SinIA o RespuestaInvalida."""
+
+    def completar(self, instrucciones: str, texto: str, esquema: dict) -> dict: ...
+
+
+class Exportador(Protocol):
+    """Crea el archivo que se descarga."""
+
+    def crear(self, resultado: Resultado, filtros: Filtros, busqueda: list[tuple[str, str | int]], columnas: list[str] | None) -> bytes:
+        """`busqueda` explica qué se buscó. Sin `columnas` se usa el formato completo."""

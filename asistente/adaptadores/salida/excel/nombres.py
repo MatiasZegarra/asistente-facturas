@@ -4,7 +4,7 @@ from pathlib import Path
 
 import openpyxl
 
-from .dominio.texto import plano
+from ....dominio.texto import plano
 
 
 def leer_nombres(ruta: Path) -> dict[str, str]:

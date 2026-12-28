@@ -1,21 +1,18 @@
-"""Convierte una pregunta en filtros: primero con reglas y, si no bastan, con un modelo local de Ollama."""
+"""Caso de uso: convertir una pregunta en filtros, primero con reglas y, si no bastan, con un modelo local."""
 import difflib
-import json
 import logging
 import re
-import urllib.request
 from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from .dominio.texto import plano
-from .dominio.busqueda import Filtros
-from .dominio.factura import MONEDAS
+from ..dominio.texto import plano
+from ..dominio.busqueda import Filtros
+from ..dominio.factura import MONEDAS
+from .puertos import ModeloIA, RespuestaInvalida, SinIA
 from .reglas import GENERICAS, RELLENO, Interpretacion, forma_en, interpretar
 
 registro = logging.getLogger(__name__)
-OLLAMA = "http://127.0.0.1:11434"
-ESPERA = 90  # segundos; la primera pregunta incluye cargar el modelo
 FUERA_DE_TEMA = "Solo puedo buscar facturas: por fecha, moneda, proveedor, número, monto, detracción o concepto."
 CANTIDADES = re.compile(r"\d|\b(?:cien|cientos?|quinientos|mil|miles|millon(?:es)?)\b")
 
@@ -51,14 +48,6 @@ class Respuesta:
     correcciones: dict = field(default_factory=dict)  # palabra escrita -> palabra entendida
 
 
-class SinIA(Exception):
-    """Ollama no está abierto o no tiene el modelo."""
-
-
-class RespuestaInvalida(Exception):
-    """El modelo respondió algo que no se puede usar."""
-
-
 def _esquema(nombres: list[str]) -> dict:
     # Nada es obligatorio: así el modelo escribe menos y no rellena campos por cumplir.
     fecha = {"type": "string", "pattern": r"^20[0-9]{2}-[0-9]{2}-[0-9]{2}$"}
@@ -74,38 +63,8 @@ def _esquema(nombres: list[str]) -> dict:
 
 
 class Interprete:
-    def __init__(self, modelo: str, url: str = OLLAMA):
-        if modelo.endswith("cloud"):
-            raise ValueError("Ese modelo se ejecuta en la nube. Usa uno descargado, para que los datos no salgan del equipo.")
-        self.modelo = modelo
-        self.url = url
-        # Sin proxy: la petición nunca debe pasar por otro equipo.
-        self._red = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-
-    def _preguntar(self, texto: str, hoy: date, nombres: list[str]) -> dict:
-        cuerpo = {
-            "model": self.modelo, "stream": False, "keep_alive": "30m", "format": _esquema(nombres),
-            "options": {"temperature": 0, "num_ctx": 4096, "num_predict": 300},
-            "messages": [
-                {"role": "system", "content": INSTRUCCIONES.format(hoy=hoy.isoformat(), proveedores="; ".join(nombres) or "ninguno")},
-                {"role": "user", "content": texto},
-            ],
-        }
-        peticion = urllib.request.Request(
-            f"{self.url}/api/chat", json.dumps(cuerpo).encode(), {"Content-Type": "application/json"}
-        )
-        try:
-            with self._red.open(peticion, timeout=ESPERA) as r:
-                contenido = json.load(r)["message"]["content"]
-        except (OSError, ValueError, KeyError) as error:
-            raise SinIA(type(error).__name__) from None
-        try:
-            datos = json.loads(contenido)
-        except ValueError:
-            raise RespuestaInvalida("no es JSON") from None
-        if not isinstance(datos, dict):
-            raise RespuestaInvalida("no es un objeto")
-        return datos
+    def __init__(self, ia: ModeloIA | None = None):
+        self.ia = ia
 
     @staticmethod
     def _validar(datos: dict, texto: str, resto: str, rucs: dict[str, str], conceptos: list[str]) -> dict:
@@ -155,11 +114,12 @@ class Interprete:
     def _completar(self, r: Interpretacion, hoy: date, proveedores: list[dict], conceptos: list[str]) -> Respuesta:
         if not r.sin_entender:
             return Respuesta(r.filtros, r.aviso)
-        if not self.modelo:
+        if self.ia is None:
             return Respuesta(r.filtros, self._no_entendi(r))
         rucs = {p["nombre_corto"] or p["razon_legal"]: p["ruc"] for p in proveedores}
         try:
-            datos = self._preguntar(r.texto, hoy, list(rucs))
+            instrucciones = INSTRUCCIONES.format(hoy=hoy.isoformat(), proveedores="; ".join(rucs) or "ninguno")
+            datos = self.ia.completar(instrucciones, r.texto, _esquema(list(rucs)))
             if datos.get("no_admitida") is True and not r.cambios:
                 return Respuesta(r.filtros, FUERA_DE_TEMA, True)
             cambios = self._validar(datos, plano(r.texto), r.sin_entender, rucs, conceptos)

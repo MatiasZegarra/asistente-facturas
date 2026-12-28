@@ -5,10 +5,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import ia_local
+from .adaptadores.salida.ollama import programa as ia_local
 from .adaptadores.salida.sqlite.repositorio import RepositorioSQLite
 from .configuracion import RAIZ, Configuracion, cargar
-from .nombres import leer_nombres
+from .adaptadores.salida.excel.nombres import leer_nombres
 
 NUBES = ("onedrive", "dropbox", "google drive", "googledrive", "icloud")
 

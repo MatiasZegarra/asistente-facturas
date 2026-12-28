@@ -10,7 +10,7 @@ import uvicorn
 
 from .configuracion import cargar
 from .adaptadores.salida.sqlite.copias import copia_diaria
-from .ia_local import encender
+from .adaptadores.salida.ollama.programa import encender
 from .servidor import crear_app
 
 

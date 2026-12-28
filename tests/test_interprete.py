@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 
 from asistente.dominio.busqueda import Filtros
-from asistente.interprete import Interprete
+from tests.piezas import interprete
 from tests.test_reglas import CONCEPTOS, HOY, NOV, PROVEEDORES
 
 NADA = dict.fromkeys(["desde", "hasta", "moneda", "proveedor", "con_detraccion", "total_minimo", "total_maximo", "texto_concepto"]) | {
@@ -40,7 +40,7 @@ def ollama():
 
 
 def leer(ollama, texto, anteriores=None):
-    return Interprete("modelo", ollama.url).interpretar(texto, HOY, PROVEEDORES, CONCEPTOS, anteriores)
+    return interprete("modelo", ollama.url).interpretar(texto, HOY, PROVEEDORES, CONCEPTOS, anteriores)
 
 
 def test_no_usa_la_ia_si_bastan_las_reglas(ollama):
@@ -86,12 +86,12 @@ def test_respuesta_mala_no_rompe_y_conserva_las_reglas(ollama, respuesta, estado
 
 
 def test_sin_ollama_se_explica():
-    r = Interprete("modelo", "http://127.0.0.1:9").interpretar("facturas de noviembre de cosas varias", HOY, PROVEEDORES, CONCEPTOS)
+    r = interprete("modelo", "http://127.0.0.1:9").interpretar("facturas de noviembre de cosas varias", HOY, PROVEEDORES, CONCEPTOS)
     assert r.filtros == Filtros(**NOV) and "no está disponible" in r.aviso
 
 
 def test_sin_ia_elegida_no_la_menciona():
-    r = Interprete("").interpretar("facturas de noviembre de cosas varias", HOY, PROVEEDORES, CONCEPTOS)
+    r = interprete("").interpretar("facturas de noviembre de cosas varias", HOY, PROVEEDORES, CONCEPTOS)
     assert r.filtros == Filtros(**NOV) and "cosas varias" in r.aviso and "IA" not in r.aviso
 
 
@@ -104,7 +104,7 @@ def test_no_envia_montos_ni_conceptos(ollama):
 @pytest.mark.parametrize("modelo", ["gpt-oss:120b-cloud", "algo:cloud"])
 def test_rechaza_modelos_en_la_nube(modelo):
     with pytest.raises(ValueError, match="nube"):
-        Interprete(modelo)
+        interprete(modelo)
 
 
 def test_quita_lo_que_la_ia_rellena_de_mas(ollama):

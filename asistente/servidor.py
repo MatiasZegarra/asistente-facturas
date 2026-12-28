@@ -18,8 +18,10 @@ from .configuracion import Configuracion
 from .aplicacion.buscar import buscar
 from .dominio.busqueda import COLUMNAS, Filtros, Total
 from .dominio.documento import Archivo, FacturaGuardada
-from .exportador import crear_excel
-from .interprete import Interprete
+from .adaptadores.salida.excel.exportador import ExportadorExcel
+from .aplicacion.exportar import exportar
+from .adaptadores.salida.ollama.modelo import Ollama
+from .aplicacion.interpretar import Interprete
 from .adaptadores.salida.carpeta import CarpetaLocal
 from .adaptadores.salida.lectores.documentos import LectorLocal
 from .aplicacion.procesar import procesar
@@ -114,7 +116,8 @@ def _total(t: Total) -> dict:
 def crear_app(config: Configuracion) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     proceso = Proceso()
-    interprete = Interprete(config.modelo)
+    interprete = Interprete(Ollama(config.modelo) if config.modelo else None)
+    exportador = ExportadorExcel()
     candado = threading.Lock()
     carpeta, lector = CarpetaLocal(config.carpeta_facturas), LectorLocal()
     config.carpeta_datos.mkdir(parents=True, exist_ok=True)
@@ -221,10 +224,10 @@ def crear_app(config: Configuracion) -> FastAPI:
 
     @app.post("/api/excel")
     def excel(b: Descarga) -> Response:
-        filtros = b.filtros.filtros()
+        ahora = datetime.now()
         with almacen() as a:
-            contenido = crear_excel(a, buscar(a, filtros), filtros, b.pregunta, None if filtros.agrupar_por_proveedor else b.columnas)
-        nombre = f"facturas-{datetime.now():%Y-%m-%d-%H%M%S}.xlsx"
+            contenido = exportar(a, exportador, b.filtros.filtros(), b.pregunta, ahora, b.columnas)
+        nombre = f"facturas-{ahora:%Y-%m-%d-%H%M%S}.xlsx"
         return Response(contenido, media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="{nombre}"'})
 
     @app.put("/api/proveedores/{ruc}", status_code=204)

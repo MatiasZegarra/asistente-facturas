@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 
 from asistente.dominio.busqueda import Filtros
-from asistente.reglas import interpretar
+from asistente.aplicacion.reglas import interpretar
 
 HOY = date(2026, 12, 26)
 PROVEEDORES = [

@@ -9,11 +9,12 @@ from datetime import datetime
 import openpyxl
 import pytest
 
-from asistente import actualizar, ia_local, instalar
+from asistente import actualizar, instalar
+from asistente.adaptadores.salida.ollama import programa as ia_local
 from asistente.adaptadores.salida.sqlite.repositorio import RepositorioSQLite
 from asistente.configuracion import RAIZ, Configuracion, cargar
 from asistente.adaptadores.salida.sqlite.copias import CONSERVAR, copia_diaria
-from asistente.nombres import leer_nombres
+from asistente.adaptadores.salida.excel.nombres import leer_nombres
 from tests.piezas import procesar
 from ejemplos import generar as g
 

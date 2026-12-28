@@ -12,7 +12,8 @@ from decimal import Decimal
 
 from asistente.configuracion import Configuracion
 from asistente.dominio.busqueda import Filtros
-from asistente.interprete import Interprete
+from asistente.adaptadores.salida.ollama.modelo import Ollama
+from asistente.aplicacion.interpretar import Interprete
 from ejemplos import generar as g
 
 HOY = date(2026, 12, 15)
@@ -119,7 +120,7 @@ def main() -> None:
     argumentos = [a for a in sys.argv[1:] if not a.startswith("--")]
     preguntas = NUEVAS if "--nuevas" in sys.argv else ERRORES if "--errores" in sys.argv else PREGUNTAS
     modelo = argumentos[0] if argumentos else Configuracion.modelo
-    ia = Interprete(modelo)
+    ia = Interprete(Ollama(modelo))
     bien, tiempos = 0, []
     for texto, esperado in preguntas:
         inicio = time.perf_counter()

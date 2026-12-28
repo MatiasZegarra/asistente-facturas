@@ -9,8 +9,8 @@ from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from decimal import Decimal
 
-from .dominio.texto import plano
-from .dominio.busqueda import Filtros
+from ..dominio.texto import plano
+from ..dominio.busqueda import Filtros
 from .ortografia import corregir
 
 AVISO_PAGOS = "El estado y la fecha de pago no están en la aplicación, porque se llevan aparte. Te muestro las facturas sin tenerlo en cuenta."

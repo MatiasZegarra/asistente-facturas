@@ -1,7 +1,7 @@
 """Corrige errores de tecleo comparando con las palabras que la aplicación conoce."""
 import re
 
-from .dominio.texto import plano
+from ..dominio.texto import plano
 
 
 def distancia(a: str, b: str) -> int:

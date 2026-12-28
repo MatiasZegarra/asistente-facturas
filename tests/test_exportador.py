@@ -8,9 +8,9 @@ import pytest
 
 from asistente.dominio.busqueda import Filtros
 from asistente.aplicacion.buscar import buscar
-from asistente.exportador import CABECERAS, crear_excel
+from asistente.adaptadores.salida.excel.exportador import CABECERAS
 from asistente.adaptadores.salida.lectores.xml import leer_xml
-from tests.piezas import procesar
+from tests.piezas import crear_excel, procesar
 from ejemplos import generar as g
 
 
@@ -23,7 +23,7 @@ def lleno(almacen, carpeta):
 
 
 def abrir(almacen, filtros=Filtros(), valores=False):
-    datos = crear_excel(almacen, buscar(almacen, filtros), filtros, "mi pregunta")
+    datos = crear_excel(almacen, filtros, "mi pregunta")
     return openpyxl.load_workbook(io.BytesIO(datos), data_only=valores)
 
 
@@ -113,7 +113,7 @@ def test_el_alto_de_fila_deja_ver_todo_el_texto(almacen, carpeta):
 
 
 def abrir_con(almacen, columnas, filtros=Filtros()):
-    datos = crear_excel(almacen, buscar(almacen, filtros), filtros, "", columnas)
+    datos = crear_excel(almacen, filtros, "", columnas)
     return openpyxl.load_workbook(io.BytesIO(datos))["Facturas"]
 
 
