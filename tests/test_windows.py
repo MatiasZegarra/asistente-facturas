@@ -10,9 +10,9 @@ import openpyxl
 import pytest
 
 from asistente import actualizar, ia_local, instalar
-from asistente.almacen import Almacen
+from asistente.adaptadores.salida.sqlite.repositorio import RepositorioSQLite
 from asistente.configuracion import RAIZ, Configuracion, cargar
-from asistente.copias import CONSERVAR, copia_diaria
+from asistente.adaptadores.salida.sqlite.copias import CONSERVAR, copia_diaria
 from asistente.nombres import leer_nombres
 from asistente.procesador import procesar
 from ejemplos import generar as g
@@ -39,7 +39,7 @@ def test_estan_los_tres():
 # Copias
 def test_copia_una_vez_al_dia_y_conserva_las_ultimas(tmp_path):
     assert copia_diaria(tmp_path) is None  # aún no hay base de datos
-    a = Almacen(tmp_path / "facturas.db")
+    a = RepositorioSQLite(tmp_path / "facturas.db")
     a.nombres_iniciales({"20000000001": "Andina"})
     primera = copia_diaria(tmp_path, datetime(2026, 11, 1))
     with sqlite3.connect(primera) as db:
@@ -166,7 +166,7 @@ def test_actualizar(tmp_path, monkeypatch, capsys):
     subprocess.run(["git", "clone", str(origen), str(laptop)], check=True, capture_output=True)
     datos = tmp_path / "datos"
     datos.mkdir()
-    Almacen(datos / "facturas.db").cerrar()
+    RepositorioSQLite(datos / "facturas.db").cerrar()
     instalaciones, ejecutar = [], subprocess.run
 
     def falso(orden, **k):

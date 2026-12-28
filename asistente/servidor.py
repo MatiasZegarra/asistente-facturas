@@ -13,9 +13,9 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from .almacen import Almacen
+from .adaptadores.salida.sqlite.repositorio import RepositorioSQLite
 from .configuracion import Configuracion
-from .consultas import buscar
+from .aplicacion.buscar import buscar
 from .dominio.busqueda import COLUMNAS, Filtros, Total
 from .dominio.documento import Archivo, FacturaGuardada
 from .exportador import crear_excel
@@ -99,7 +99,7 @@ def _factura(f: FacturaGuardada, pdf: str | None = None, diferencia: str | None 
     }
 
 
-def _por_revisar(a: Almacen) -> list[Archivo]:
+def _por_revisar(a: RepositorioSQLite) -> list[Archivo]:
     """Los que no se usan y los PDF que no coinciden con su XML."""
     return [x for x in a.archivos() if x.motivo and not x.por_releer]
 
@@ -118,7 +118,7 @@ def crear_app(config: Configuracion) -> FastAPI:
 
     @contextmanager
     def almacen():
-        a = Almacen(config.carpeta_datos / "facturas.db")
+        a = RepositorioSQLite(config.carpeta_datos / "facturas.db")
         try:
             yield a
         finally:

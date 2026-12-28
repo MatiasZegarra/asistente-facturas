@@ -7,8 +7,8 @@ from decimal import Decimal
 
 import xlsxwriter
 
-from .almacen import Almacen
-from .consultas import describir
+from .adaptadores.salida.sqlite.repositorio import RepositorioSQLite
+from .aplicacion.buscar import describir
 from .dominio.busqueda import COLUMNAS, Filtros, Resultado
 
 CABECERAS = (
@@ -39,7 +39,7 @@ def _alto(*celdas: tuple[str, int]) -> float:
     return min(409, max(21.6, 11.5 * lineas + 6))
 
 
-def crear_excel(almacen: Almacen, resultado: Resultado, filtros: Filtros, pregunta: str, columnas: list[str] | None = None) -> bytes:
+def crear_excel(almacen: RepositorioSQLite, resultado: Resultado, filtros: Filtros, pregunta: str, columnas: list[str] | None = None) -> bytes:
     """Sin `columnas` se usa el formato completo de trabajo."""
     elegidas = list(columnas or COLUMNAS)
     if MONTOS & set(elegidas) and "moneda" not in elegidas and len({f.moneda for f in resultado.facturas}) > 1:

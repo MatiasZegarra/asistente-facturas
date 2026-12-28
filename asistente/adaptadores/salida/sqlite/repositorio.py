@@ -5,9 +5,10 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from .dominio.documento import PENDIENTE, Archivo, FacturaGuardada
-from .dominio.factura import Factura
-from .dominio.texto import plano
+from ....dominio.busqueda import Filtros
+from ....dominio.documento import PENDIENTE, Archivo, FacturaGuardada
+from ....dominio.factura import Factura, normalizar_numero
+from ....dominio.texto import plano
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS proveedores (
@@ -37,7 +38,9 @@ def _centimos(valor: Decimal) -> int:
     return int(valor * 100)
 
 
-class Almacen:
+class RepositorioSQLite:
+    """Adaptador del puerto Repositorio."""
+
     def __init__(self, ruta: Path):
         self._db = sqlite3.connect(ruta, isolation_level=None, check_same_thread=False, timeout=10)
         self._db.row_factory = sqlite3.Row
@@ -69,7 +72,7 @@ class Almacen:
     def version_lector(self, version: int) -> None:
         self._db.execute(f"PRAGMA user_version = {int(version)}")
 
-    def facturas(self, donde: str = "1", valores: tuple = ()) -> list[FacturaGuardada]:
+    def _seleccionar(self, donde: str = "1", valores: tuple = ()) -> list[FacturaGuardada]:
         """`donde` es SQL escrito en el código; los valores van siempre como parámetros."""
         filas = self._db.execute(
             f"SELECT f.*, p.razon_legal, p.nombre_corto FROM facturas f JOIN proveedores p USING (ruc) "
@@ -90,11 +93,52 @@ class Almacen:
             for r in filas
         ]
 
-    def buscar_clave(self, f: Factura) -> FacturaGuardada | None:
-        return self.buscar_referencia(f.ruc, f.clave)
+    def facturas(self) -> list[FacturaGuardada]:
+        return self._seleccionar()
+
+    def factura(self, factura_id: int) -> FacturaGuardada | None:
+        return next(iter(self._seleccionar("f.id = ?", (factura_id,))), None)
+
+    def sin_receptor(self) -> list[FacturaGuardada]:
+        """Las leídas de un XML antes de existir este dato."""
+        return self._seleccionar("f.origen = 'XML' AND f.receptor = ''")
+
+    def buscar(self, filtros: Filtros) -> list[FacturaGuardada]:
+        condiciones, valores = ["1"], []
+
+        def agregar(sql: str, *v) -> None:
+            condiciones.append(sql)
+            valores.extend(v)
+
+        if filtros.desde:
+            agregar("f.fecha >= ?", filtros.desde.isoformat())
+        if filtros.hasta:
+            agregar("f.fecha <= ?", filtros.hasta.isoformat())
+        if filtros.moneda:
+            agregar("f.moneda = ?", filtros.moneda)
+        if filtros.proveedor:
+            agregar("f.ruc = ?", filtros.proveedor)
+        if filtros.numero:
+            clave = normalizar_numero(filtros.numero)
+            if clave.isdigit():  # solo el correlativo, sin la serie
+                agregar("substr(f.clave, instr(f.clave, '-') + 1) = ?", clave)
+            else:
+                agregar("f.clave = ?", clave)
+        if filtros.con_detraccion is not None:
+            agregar("(CAST(f.pct_detraccion AS REAL) > 0) = ?", int(filtros.con_detraccion))
+        if filtros.total_minimo is not None:
+            agregar("f.total >= ?", int(filtros.total_minimo * 100))
+        if filtros.total_maximo is not None:
+            agregar("f.total <= ?", int(filtros.total_maximo * 100))
+        if filtros.texto_concepto:
+            agregar(
+                "EXISTS (SELECT 1 FROM lineas l WHERE l.factura_id = f.id AND instr(plano(l.descripcion), ?) > 0)",
+                plano(filtros.texto_concepto),
+            )
+        return self._seleccionar(" AND ".join(condiciones), tuple(valores))
 
     def buscar_referencia(self, ruc: str, clave: str) -> FacturaGuardada | None:
-        return next(iter(self.facturas("f.ruc = ? AND f.clave = ?", (ruc, clave))), None)
+        return next(iter(self._seleccionar("f.ruc = ? AND f.clave = ?", (ruc, clave))), None)
 
     def pdfs(self) -> dict[int, tuple[str, str | None]]:
         """PDF de cada factura y en qué no coincide con el XML. Si hay varios, primero el que no coincide."""
@@ -137,9 +181,6 @@ class Almacen:
 
     def poner_receptor(self, factura_id: int, receptor: str) -> None:
         self._db.execute("UPDATE facturas SET receptor = ? WHERE id = ?", (receptor, factura_id))
-
-    def cambiar_archivo_origen(self, factura_id: int, archivo: str) -> None:
-        self._db.execute("UPDATE facturas SET archivo = ? WHERE id = ?", (archivo, factura_id))
 
     def archivos(self, estado: str | None = None) -> list[Archivo]:
         filas = self._db.execute("SELECT * FROM archivos WHERE ? IS NULL OR estado = ? ORDER BY ruta", (estado, estado))

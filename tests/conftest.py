@@ -1,11 +1,11 @@
 import pytest
 
-from asistente.almacen import Almacen
+from asistente.adaptadores.salida.sqlite.repositorio import RepositorioSQLite
 
 
 @pytest.fixture
 def almacen(tmp_path):
-    a = Almacen(tmp_path / "prueba.db")
+    a = RepositorioSQLite(tmp_path / "prueba.db")
     yield a
     a.cerrar()
 

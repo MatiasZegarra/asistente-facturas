@@ -5,7 +5,7 @@ import sys
 from datetime import datetime
 
 from .configuracion import RAIZ, cargar
-from .copias import copiar
+from .adaptadores.salida.sqlite.copias import copiar
 
 
 def _git(*orden: str) -> subprocess.CompletedProcess:

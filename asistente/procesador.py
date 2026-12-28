@@ -5,7 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from .almacen import Almacen
+from .adaptadores.salida.sqlite.repositorio import RepositorioSQLite
 from .dominio.comparacion import diferencia
 from .dominio.documento import PENDIENTE, TIPOS, Archivo
 from .lector_general import leer_general
@@ -59,7 +59,7 @@ def _leer(ruta: Path) -> bytes:
 
 @dataclass
 class _Lote:
-    almacen: Almacen
+    almacen: RepositorioSQLite
     presentes: dict
     # Facturas y nombres de los XML que quedaron para revisar: su PDF no debe entrar en su lugar.
     rechazadas: set = field(default_factory=set)
@@ -71,7 +71,7 @@ class _Lote:
         except DocumentoInvalido:
             self.rechazadas.add(ruta.stem.casefold())
             raise
-        previa = self.almacen.buscar_clave(factura)
+        previa = self.almacen.buscar_referencia(factura.ruc, factura.clave)
         solo_pdf = previa is not None and previa.origen == "PDF"
         if motivo := motivo_revision(factura):
             self.rechazadas.add((factura.ruc, factura.clave))
@@ -119,7 +119,7 @@ class _Lote:
         """Quita la factura que se había leído antes de este mismo PDF, si no es la que resulta ahora."""
         archivo = next((a for a in self.almacen.archivos("revisar") if a.ruta == relativa and a.por_releer), None)
         if archivo and archivo.factura_id != salvo:
-            anterior = next(iter(self.almacen.facturas("f.id = ?", (archivo.factura_id,))))
+            anterior = self.almacen.factura(archivo.factura_id)
             if anterior.origen == "PDF" and anterior.archivo == relativa:
                 self.almacen.liberar_factura(anterior.id)
 
@@ -158,7 +158,7 @@ class _Lote:
         return False
 
 
-def procesar(carpeta: Path, almacen: Almacen, progreso: Progreso | None = None) -> Resumen:
+def procesar(carpeta: Path, almacen: RepositorioSQLite, progreso: Progreso | None = None) -> Resumen:
     if not carpeta.is_dir():
         raise FileNotFoundError(f"No existe la carpeta {carpeta}")
     presentes = {relativa: (r, _huella(r)) for relativa, r in archivos_de(carpeta).items()}
@@ -188,7 +188,7 @@ def procesar(carpeta: Path, almacen: Almacen, progreso: Progreso | None = None) 
             if a.ruta in presentes and (a.tipo == "PDF" if lector_nuevo else algo_cambio and a.estado == "revisar" and not a.ajeno):
                 almacen.volver_a_leer(a)
         almacen.version_lector = max(almacen.version_lector, VERSION_LECTOR)
-        for f in almacen.facturas("f.origen = 'XML' AND f.receptor = ''"):  # guardadas antes de existir este dato
+        for f in almacen.sin_receptor():
             if f.archivo in presentes:
                 try:
                     almacen.poner_receptor(f.id, leer_xml(_leer(presentes[f.archivo][0])).receptor)

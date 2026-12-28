@@ -6,7 +6,7 @@ from decimal import Decimal
 import pytest
 
 from asistente.dominio.busqueda import Filtros
-from asistente.consultas import buscar, describir
+from asistente.aplicacion.buscar import buscar, describir
 from asistente.lector_xml import leer_xml
 from asistente.procesador import procesar
 from ejemplos import generar as g

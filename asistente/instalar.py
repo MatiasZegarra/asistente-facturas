@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from . import ia_local
-from .almacen import Almacen
+from .adaptadores.salida.sqlite.repositorio import RepositorioSQLite
 from .configuracion import RAIZ, Configuracion, cargar
 from .nombres import leer_nombres
 
@@ -66,7 +66,7 @@ def _nombres(datos: Path) -> None:
             print("No encontré las columnas RUC y RAZÓN SOCIAL. Prueba con otro archivo o pulsa Enter.")
             continue
         datos.mkdir(parents=True, exist_ok=True)
-        almacen = Almacen(datos / "facturas.db")
+        almacen = RepositorioSQLite(datos / "facturas.db")
         try:
             print(f"{almacen.nombres_iniciales(nombres)} nombres guardados. Los que ya habías puesto no cambian.")
         finally:

@@ -216,12 +216,12 @@ def test_completa_a_quien_se_emite_en_lo_ya_guardado(almacen, carpeta, monkeypat
 
 
 def test_abre_una_base_anterior_sin_la_columna(tmp_path):
-    from asistente.almacen import Almacen
+    from asistente.adaptadores.salida.sqlite.repositorio import RepositorioSQLite
 
-    a = Almacen(tmp_path / "vieja.db")
+    a = RepositorioSQLite(tmp_path / "vieja.db")
     a.guardar_factura(leer_xml(g.xml(g.VALIDAS[0])), "a.xml")
     a._db.execute("ALTER TABLE facturas DROP COLUMN receptor")
     a.cerrar()
-    a = Almacen(tmp_path / "vieja.db")
+    a = RepositorioSQLite(tmp_path / "vieja.db")
     assert [f.receptor for f in a.facturas()] == [""]
     a.cerrar()

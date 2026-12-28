@@ -7,7 +7,7 @@ import openpyxl
 import pytest
 
 from asistente.dominio.busqueda import Filtros
-from asistente.consultas import buscar
+from asistente.aplicacion.buscar import buscar
 from asistente.exportador import CABECERAS, crear_excel
 from asistente.lector_xml import leer_xml
 from asistente.procesador import procesar
