@@ -8,9 +8,9 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from .almacen import plano
-from .consultas import Filtros
-from .modelo import MONEDAS
+from .dominio.texto import plano
+from .dominio.busqueda import Filtros
+from .dominio.factura import MONEDAS
 from .reglas import GENERICAS, RELLENO, Interpretacion, forma_en, interpretar
 
 registro = logging.getLogger(__name__)

@@ -13,10 +13,12 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from .almacen import Almacen, Archivo, FacturaGuardada
+from .almacen import Almacen
 from .configuracion import Configuracion
-from .consultas import Filtros, Total, buscar
-from .exportador import CLAVES, crear_excel
+from .consultas import buscar
+from .dominio.busqueda import COLUMNAS, Filtros, Total
+from .dominio.documento import Archivo, FacturaGuardada
+from .exportador import crear_excel
 from .interprete import Interprete
 from .procesador import archivos_de, procesar
 
@@ -52,7 +54,7 @@ class Busqueda(BaseModel):
 
 
 class Descarga(Busqueda):
-    columnas: Annotated[list[Literal[*CLAVES]], Field(min_length=1, max_length=len(CLAVES))] | None = None  # None: todas
+    columnas: Annotated[list[Literal[*COLUMNAS]], Field(min_length=1, max_length=len(COLUMNAS))] | None = None  # None: todas
 
     @field_validator("columnas")
     @classmethod

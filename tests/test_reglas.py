@@ -3,7 +3,7 @@ from decimal import Decimal
 
 import pytest
 
-from asistente.consultas import Filtros
+from asistente.dominio.busqueda import Filtros
 from asistente.reglas import interpretar
 
 HOY = date(2026, 12, 26)

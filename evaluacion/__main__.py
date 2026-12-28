@@ -11,7 +11,7 @@ from datetime import date
 from decimal import Decimal
 
 from asistente.configuracion import Configuracion
-from asistente.consultas import Filtros
+from asistente.dominio.busqueda import Filtros
 from asistente.interprete import Interprete
 from ejemplos import generar as g
 
@@ -108,7 +108,7 @@ def correcta(esperado, r) -> bool:
     e = Filtros(**esperado)
     if e.texto_concepto and r.filtros.texto_concepto and e.texto_concepto in r.filtros.texto_concepto:
         # Vale un concepto algo más largo, si encuentra las mismas líneas.
-        from asistente.almacen import plano
+        from asistente.dominio.texto import plano
         lineas = lambda t: [c for c in CONCEPTOS if t in plano(c)]
         if lineas(e.texto_concepto) == lineas(r.filtros.texto_concepto):
             r.filtros = type(e)(**{**vars(r.filtros), "texto_concepto": e.texto_concepto})

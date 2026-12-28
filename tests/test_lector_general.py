@@ -5,7 +5,7 @@ import pytest
 from asistente.lector_general import leer_general
 from asistente.lector_pdf import leer_texto
 from asistente.lector_xml import leer_xml
-from asistente.modelo import DocumentoInvalido
+from asistente.dominio.factura import DocumentoInvalido
 from asistente.procesador import procesar
 from ejemplos import generar as g
 

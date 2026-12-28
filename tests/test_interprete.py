@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from asistente.consultas import Filtros
+from asistente.dominio.busqueda import Filtros
 from asistente.interprete import Interprete
 from tests.test_reglas import CONCEPTOS, HOY, NOV, PROVEEDORES
 

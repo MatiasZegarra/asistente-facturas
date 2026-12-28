@@ -4,7 +4,7 @@ from decimal import Decimal, InvalidOperation
 
 from lxml import etree
 
-from .modelo import DocumentoInvalido, Factura, NoEsFactura
+from .dominio.factura import DocumentoInvalido, Factura, NoEsFactura
 
 NS = {
     "cac": "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2",

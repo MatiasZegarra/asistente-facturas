@@ -7,9 +7,9 @@ from decimal import Decimal, InvalidOperation
 
 import pdfplumber
 
-from .almacen import plano
+from .dominio.texto import plano
 from .lector_general import leer_receptor
-from .modelo import DocumentoInvalido, Factura, NoEsFactura, normalizar_numero
+from .dominio.factura import DocumentoInvalido, Factura, NoEsFactura, normalizar_numero
 
 # Sus avisos podrían incluir texto de la factura.
 logging.getLogger("pdfminer").setLevel(logging.CRITICAL)
@@ -94,23 +94,3 @@ DISENOS = (_diseno_ejemplo,)
 def leer_conocido(texto: str) -> Factura | None:
     """La factura, o None si ningún diseño conocido coincide."""
     return next((f for diseno in DISENOS if (f := diseno(texto))), None)
-
-
-def diferencia(xml: Factura, pdf: Factura | None, texto: str) -> str | None:
-    """En qué no coincide el PDF con el XML. Con un diseño desconocido solo se puede comprobar el total."""
-    if pdf is None:
-        con_comas = f"{xml.total:,.2f}"
-        formas = {con_comas, con_comas.translate(str.maketrans(",.", ".,")), f"{xml.total:.2f}", f"{xml.total:.2f}".replace(".", ",")}
-        if any(re.search(rf"(?<![\d.,]){re.escape(f)}(?!\d)", texto) for f in formas):
-            return None
-        return f"No encontré en el PDF el total que indica el XML ({con_comas})."
-    monto = lambda v: f"{v:,.2f}"
-    campos = {
-        "fecha": ("fecha", lambda v: v.strftime("%d/%m/%Y")), "moneda": ("moneda", str), "importe": ("importe", monto),
-        "igv": ("IGV", monto), "total": ("total", monto), "pct_detraccion": ("detracción", lambda v: f"{(v * 100).normalize():f}%"),
-    }
-    partes = [
-        f"{nombre} {ver(getattr(pdf, c))} en el PDF y {ver(getattr(xml, c))} en el XML"
-        for c, (nombre, ver) in campos.items() if getattr(pdf, c) != getattr(xml, c)
-    ]
-    return f"El PDF no coincide con el XML: {'; '.join(partes)}. Se usa el XML." if partes else None

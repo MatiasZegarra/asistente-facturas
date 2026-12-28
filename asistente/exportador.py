@@ -8,16 +8,13 @@ from decimal import Decimal
 import xlsxwriter
 
 from .almacen import Almacen
-from .consultas import Filtros, Resultado, describir
+from .consultas import describir
+from .dominio.busqueda import COLUMNAS, Filtros, Resultado
 
 CABECERAS = (
     "NRO. DE FACTURA", "FECHA DE EMISIÓN", "RAZÓN SOCIAL", "RUC", "CONCEPTO", "MONEDA", "IMPORTE", "IGV",
     "IMPORTE TOTAL", "DETRACCIÓN (12%)", "RETENCIÓN", "MONTO NETO", "ESTATUS", "FECHA DE PAGO", "COMENTARIOS",
     "EMITIDA A",
-)
-CLAVES = (
-    "numero", "fecha", "nombre", "ruc", "concepto", "moneda", "importe", "igv", "total", "detraccion", "retencion", "neto",
-    "estatus", "fecha_pago", "comentarios", "receptor",
 )
 MONTOS = {"importe", "igv", "total", "detraccion", "retencion", "neto"}
 ANCHOS = (14, 12, 24, 13, 40, 10, 13, 12, 13, 13, 12, 13, 12, 12, 40, 28)
@@ -44,7 +41,7 @@ def _alto(*celdas: tuple[str, int]) -> float:
 
 def crear_excel(almacen: Almacen, resultado: Resultado, filtros: Filtros, pregunta: str, columnas: list[str] | None = None) -> bytes:
     """Sin `columnas` se usa el formato completo de trabajo."""
-    elegidas = list(columnas or CLAVES)
+    elegidas = list(columnas or COLUMNAS)
     if MONTOS & set(elegidas) and "moneda" not in elegidas and len({f.moneda for f in resultado.facturas}) > 1:
         elegidas.insert(next(i for i, k in enumerate(elegidas) if k in MONTOS), "moneda")  # sin ella los montos se confundirían
     salida = io.BytesIO()
@@ -65,7 +62,7 @@ def crear_excel(almacen: Almacen, resultado: Resultado, filtros: Filtros, pregun
     hoja.hide_gridlines(2)
     hoja.freeze_panes(1, 1)
     hoja.set_row(0, 28)
-    datos_columna = {k: (texto, ancho) for k, texto, ancho in zip(CLAVES, CABECERAS, ANCHOS)}
+    datos_columna = {k: (texto, ancho) for k, texto, ancho in zip(COLUMNAS, CABECERAS, ANCHOS)}
     letra = {k: chr(ord("A") + c) for c, k in enumerate(elegidas)}
     for c, k in enumerate(elegidas):
         texto, ancho = datos_columna[k]

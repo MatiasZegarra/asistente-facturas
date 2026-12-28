@@ -1,13 +1,13 @@
 """Guarda facturas, proveedores y archivos en SQLite. Los montos van en céntimos enteros."""
 import sqlite3
-import unicodedata
 from contextlib import contextmanager
-from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from .modelo import Factura, NoEsFactura
+from .dominio.documento import PENDIENTE, Archivo, FacturaGuardada
+from .dominio.factura import Factura
+from .dominio.texto import plano
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS proveedores (
@@ -33,50 +33,8 @@ CREATE TABLE IF NOT EXISTS archivos (
 """
 
 
-def plano(texto: str) -> str:
-    """Minúsculas y sin tildes, para comparar textos."""
-    sin = unicodedata.normalize("NFD", texto.casefold())
-    return "".join(c for c in sin if not unicodedata.combining(c))
-
-
 def _centimos(valor: Decimal) -> int:
     return int(valor * 100)
-
-
-@dataclass(frozen=True, kw_only=True)
-class FacturaGuardada(Factura):
-    id: int
-    nombre_corto: str | None
-    archivo: str
-
-    @property
-    def nombre(self) -> str:
-        return self.nombre_corto or self.razon_legal
-
-
-PENDIENTE = "Pendiente de volver a leer."
-
-
-@dataclass(frozen=True)
-class Archivo:
-    """`motivo` explica por qué hay que revisarlo o, en un PDF leído, en qué no coincide con su XML."""
-
-    ruta: str
-    huella: str
-    tipo: str
-    estado: str
-    motivo: str | None
-    factura_id: int | None
-
-    @property
-    def por_releer(self) -> bool:
-        """Su factura sigue siendo válida mientras se vuelve a leer con una versión nueva del lector."""
-        return self.estado == "revisar" and self.factura_id is not None
-
-    @property
-    def ajeno(self) -> bool:
-        """Es otro tipo de documento: está bien fuera y no hay que revisarlo."""
-        return self.estado == "revisar" and self.factura_id is None and (self.motivo or "").startswith(NoEsFactura.PREFIJO)
 
 
 class Almacen:

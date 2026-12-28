@@ -4,8 +4,8 @@ from decimal import Decimal
 import pytest
 
 from asistente.lector_xml import leer_xml
-from asistente.modelo import normalizar_numero
-from asistente.validacion import motivo_revision
+from asistente.dominio.factura import normalizar_numero
+from asistente.dominio.validacion import motivo_revision
 from ejemplos import generar as g
 
 BUENA = leer_xml(g.xml(g.VALIDAS[0]))

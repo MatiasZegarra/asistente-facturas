@@ -5,16 +5,17 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from .almacen import PENDIENTE, Almacen, Archivo
+from .almacen import Almacen
+from .dominio.comparacion import diferencia
+from .dominio.documento import PENDIENTE, TIPOS, Archivo
 from .lector_general import leer_general
-from .lector_pdf import diferencia, leer_conocido, leer_texto, referencias
+from .lector_pdf import leer_conocido, leer_texto, referencias
 from .lector_xml import leer_xml
-from .modelo import DocumentoInvalido, Factura
+from .dominio.factura import DocumentoInvalido, Factura
 from .tabla_pdf import leer_conceptos
-from .validacion import motivo_revision
+from .dominio.validacion import motivo_revision
 
 registro = logging.getLogger(__name__)
-TIPOS = (".xml", ".pdf")  # en este orden: cada PDF se une a un XML ya leído
 # Aumentar al mejorar la lectura de PDF: los ya guardados se vuelven a leer una vez.
 VERSION_LECTOR = 3
 NO_ABIERTO = "No se pudo abrir el archivo."

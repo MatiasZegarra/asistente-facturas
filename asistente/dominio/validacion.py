@@ -2,7 +2,7 @@
 import re
 from decimal import Decimal
 
-from .modelo import MONEDAS, Factura
+from .factura import MONEDAS, Factura
 
 TOLERANCIA = Decimal("0.02")
 CENTIMO = Decimal("0.01")
