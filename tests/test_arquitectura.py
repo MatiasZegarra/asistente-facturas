@@ -53,8 +53,9 @@ def test_cada_capa_solo_depende_hacia_adentro():
     assert malas == {}
 
 
-def test_existe_el_dominio():
-    assert {p.stem for p in (PAQUETE / "dominio").glob("*.py")} >= {"factura", "documento", "busqueda", "validacion", "comparacion", "texto"}
+def test_fuera_de_las_capas_solo_queda_el_arranque():
+    assert {p.stem for p in PAQUETE.glob("*.py")} == {"__init__", "__main__", "instalar", "actualizar", "configuracion"}
+    assert {p.name for p in PAQUETE.iterdir() if p.is_dir() and any(p.rglob("*.py"))} == {"dominio", "aplicacion", "adaptadores"}
 
 
 @pytest.mark.parametrize(

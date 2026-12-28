@@ -36,7 +36,7 @@ asistente/
     interpretar.py      caso de uso: convertir una pregunta en filtros
     reglas.py, ortografia.py
   adaptadores/
-    entrada/web/        servidor.py, index.html, app.js, estilos.css
+    entrada/web/        servidor.py y estaticos/ (index.html, app.js, estilos.css)
     salida/
       sqlite/           repositorio.py, copias.py
       lectores/         documentos.py (adaptador), xml.py, pdf.py, general.py, tabla.py

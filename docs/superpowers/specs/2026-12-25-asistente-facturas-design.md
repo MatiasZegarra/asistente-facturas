@@ -2,6 +2,8 @@
 
 Fecha: 2026-12-25. Estado: aprobado.
 
+> Desde el 2026-12-28 el código se ordena según `2026-12-28-arquitectura-design.md`. Los nombres de módulos de este documento son los de la fase 1.
+
 ## 1. Objetivo
 
 Buscar facturas electrónicas de SUNAT escribiendo con palabras propias y descargar el resultado en un Excel con el formato que ya se usa. Los datos nunca salen de la laptop Windows donde están las facturas.

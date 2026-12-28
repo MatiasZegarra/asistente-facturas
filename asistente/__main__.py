@@ -5,13 +5,44 @@ import sys
 import threading
 import urllib.request
 import webbrowser
+from contextlib import contextmanager
 
 import uvicorn
+from fastapi import FastAPI
 
-from .configuracion import cargar
-from .adaptadores.salida.sqlite.copias import copia_diaria
+from .adaptadores.entrada.web.servidor import crear_app
+from .adaptadores.salida.carpeta import CarpetaLocal
+from .adaptadores.salida.excel.exportador import ExportadorExcel
+from .adaptadores.salida.lectores.documentos import LectorLocal
+from .adaptadores.salida.ollama.modelo import Ollama
 from .adaptadores.salida.ollama.programa import encender
-from .servidor import crear_app
+from .adaptadores.salida.sqlite.copias import copia_diaria
+from .adaptadores.salida.sqlite.repositorio import RepositorioSQLite
+from .aplicacion.interpretar import Interprete
+from .configuracion import Configuracion, cargar
+
+
+def construir(config: Configuracion) -> FastAPI:
+    """Une las piezas: el único lugar que conoce todos los adaptadores de la aplicación."""
+    config.carpeta_datos.mkdir(parents=True, exist_ok=True)
+
+    @contextmanager
+    def abrir():
+        repositorio = RepositorioSQLite(config.carpeta_datos / "facturas.db")
+        try:
+            yield repositorio
+        finally:
+            repositorio.cerrar()
+
+    return crear_app(
+        abrir=abrir,
+        carpeta=CarpetaLocal(config.carpeta_facturas),
+        lector=LectorLocal(),
+        interprete=Interprete(Ollama(config.modelo) if config.modelo else None),
+        exportador=ExportadorExcel(),
+        puerto=config.puerto,
+        demo=config.demo,
+    )
 
 
 def _ya_abierta(direccion: str) -> bool:
@@ -46,7 +77,7 @@ def main() -> None:
         threading.Timer(1, webbrowser.open, [direccion]).start()
     print(f"Asistente de facturas en {direccion}\nPuedes minimizar esta ventana. Para cerrar la aplicación, ciérrala.")
     try:
-        uvicorn.run(crear_app(config), host="127.0.0.1", port=config.puerto, log_level="warning")
+        uvicorn.run(construir(config), host="127.0.0.1", port=config.puerto, log_level="warning")
     finally:
         if ia:
             ia.terminate()

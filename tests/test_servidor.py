@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from asistente.configuracion import Configuracion
-from asistente.servidor import crear_app
+from asistente.__main__ import construir
 from ejemplos import generar as g
 
 
@@ -14,7 +14,7 @@ from ejemplos import generar as g
 def cliente(tmp_path):
     g.escribir(tmp_path / "facturas")
     config = Configuracion(carpeta_facturas=tmp_path / "facturas", carpeta_datos=tmp_path / "datos")
-    with TestClient(crear_app(config), base_url="http://127.0.0.1:8765") as c:
+    with TestClient(construir(config), base_url="http://127.0.0.1:8765") as c:
         yield c
 
 
@@ -79,7 +79,7 @@ def test_nombre_corto(cliente):
 
 def test_carpeta_inexistente_se_explica(tmp_path):
     config = Configuracion(carpeta_facturas=tmp_path / "nada", carpeta_datos=tmp_path / "datos")
-    with TestClient(crear_app(config), base_url="http://127.0.0.1:8765") as c:
+    with TestClient(construir(config), base_url="http://127.0.0.1:8765") as c:
         assert "No existe la carpeta" in c.get("/api/estado").json()["aviso"]
         assert c.post("/api/procesar").status_code == 409
 
@@ -165,3 +165,8 @@ def test_ver_el_pdf_de_un_documento_apartado(cliente, tmp_path):
     (tmp_path / "secreto.pdf").write_bytes(b"%PDF")
     for ruta in ("danado.xml", "../secreto.pdf", str(tmp_path / "secreto.pdf"), "no-existe.pdf"):
         assert pdf(ruta).status_code == 404, ruta
+
+
+def test_no_publica_su_propio_codigo(cliente):
+    assert cliente.get("/web/app.js").status_code == 200
+    assert cliente.get("/web/servidor.py").status_code == 404

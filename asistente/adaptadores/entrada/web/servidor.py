@@ -1,7 +1,8 @@
-"""Servidor local: une la base de datos, las consultas y la pantalla. Solo atiende a este equipo."""
+"""Adaptador de entrada: la pantalla y su API. Solo atiende a este equipo."""
 import logging
 import threading
-from contextlib import contextmanager
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import asdict, dataclass
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
@@ -13,21 +14,16 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from .adaptadores.salida.sqlite.repositorio import RepositorioSQLite
-from .configuracion import Configuracion
-from .aplicacion.buscar import buscar
-from .dominio.busqueda import COLUMNAS, Filtros, Total
-from .dominio.documento import Archivo, FacturaGuardada
-from .adaptadores.salida.excel.exportador import ExportadorExcel
-from .aplicacion.exportar import exportar
-from .adaptadores.salida.ollama.modelo import Ollama
-from .aplicacion.interpretar import Interprete
-from .adaptadores.salida.carpeta import CarpetaLocal
-from .adaptadores.salida.lectores.documentos import LectorLocal
-from .aplicacion.procesar import procesar
+from ....aplicacion.buscar import buscar
+from ....aplicacion.exportar import exportar
+from ....aplicacion.interpretar import Interprete
+from ....aplicacion.procesar import procesar
+from ....aplicacion.puertos import Carpeta, Exportador, LectorDocumentos, Repositorio
+from ....dominio.busqueda import COLUMNAS, Filtros, Total
+from ....dominio.documento import Archivo, FacturaGuardada
 
 registro = logging.getLogger(__name__)
-WEB = Path(__file__).parent / "web"
+WEB = Path(__file__).parent / "estaticos"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 CSP = "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
 
@@ -103,7 +99,7 @@ def _factura(f: FacturaGuardada, pdf: str | None = None, diferencia: str | None 
     }
 
 
-def _por_revisar(a: RepositorioSQLite) -> list[Archivo]:
+def _por_revisar(a: Repositorio) -> list[Archivo]:
     """Los que no se usan y los PDF que no coinciden con su XML."""
     return [x for x in a.archivos() if x.motivo and not x.por_releer]
 
@@ -113,24 +109,20 @@ def _total(t: Total) -> dict:
     return datos | ({"ruc": t.ruc, "nombre": t.nombre} if t.ruc else {})
 
 
-def crear_app(config: Configuracion) -> FastAPI:
+def crear_app(
+    *,
+    abrir: Callable[[], AbstractContextManager[Repositorio]],  # una conexión por petición
+    carpeta: Carpeta,
+    lector: LectorDocumentos,
+    interprete: Interprete,
+    exportador: Exportador,
+    puerto: int,
+    demo: bool,
+) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     proceso = Proceso()
-    interprete = Interprete(Ollama(config.modelo) if config.modelo else None)
-    exportador = ExportadorExcel()
     candado = threading.Lock()
-    carpeta, lector = CarpetaLocal(config.carpeta_facturas), LectorLocal()
-    config.carpeta_datos.mkdir(parents=True, exist_ok=True)
-
-    @contextmanager
-    def almacen():
-        a = RepositorioSQLite(config.carpeta_datos / "facturas.db")
-        try:
-            yield a
-        finally:
-            a.cerrar()
-
-    permitidos = {f"127.0.0.1:{config.puerto}", f"localhost:{config.puerto}"}
+    permitidos = {f"127.0.0.1:{puerto}", f"localhost:{puerto}"}
 
     @app.middleware("http")
     async def proteger(request: Request, call_next):
@@ -147,12 +139,12 @@ def crear_app(config: Configuracion) -> FastAPI:
     def estado() -> dict:
         avance = asdict(proceso)  # primero: si dice que terminó, lo que se lee después está completo
         existe = carpeta.existe()
-        with almacen() as a:
+        with abrir() as a:
             facturas, conocidos = a.facturas(), {x.ruta for x in a.archivos()}
             apartados, proveedores = _por_revisar(a), a.proveedores()
             ajenos = sum(x.ajeno for x in apartados)
         return {
-            "demo": config.demo, "facturas": len(facturas), "revisar": len(apartados) - ajenos, "ajenos": ajenos,
+            "demo": demo, "facturas": len(facturas), "revisar": len(apartados) - ajenos, "ajenos": ajenos,
             "nuevos": len(set(carpeta.archivos()) - conocidos) if existe else 0,
             "aviso": None if existe else f"No existe la carpeta {carpeta.nombre}",
             "meses": sorted({f.fecha.isoformat()[:7] for f in facturas}, reverse=True),
@@ -165,7 +157,7 @@ def crear_app(config: Configuracion) -> FastAPI:
             proceso.actual, proceso.cantidad, proceso.archivo = i, n, nombre
 
         try:
-            with almacen() as a:
+            with abrir() as a:
                 resumen = procesar(carpeta, lector, a, avance)
             proceso.nuevas, proceso.ausentes = resumen.nuevas, tuple(resumen.ausentes)
         except Exception as error:
@@ -186,12 +178,12 @@ def crear_app(config: Configuracion) -> FastAPI:
 
     @app.get("/api/revisar")
     def revisar() -> list[dict]:
-        with almacen() as a:
+        with abrir() as a:
             return [{"archivo": x.ruta, "motivo": x.motivo, "usada": x.estado == "leido", "ajeno": x.ajeno} for x in _por_revisar(a)]
 
     @app.post("/api/buscar")
     def buscar_facturas(b: Busqueda) -> dict:
-        with almacen() as a:
+        with abrir() as a:
             r, pdfs = buscar(a, b.filtros.filtros()), a.pdfs()
         return {
             "facturas": [_factura(f, *pdfs.get(f.id, ())) for f in r.facturas],
@@ -206,17 +198,17 @@ def crear_app(config: Configuracion) -> FastAPI:
 
     @app.get("/api/facturas/{factura_id}/pdf")
     def ver_pdf(factura_id: int) -> FileResponse:
-        with almacen() as a:
+        with abrir() as a:
             return enviar_pdf(a.pdfs().get(factura_id, (None,))[0])
 
     @app.get("/api/revisar/pdf")
     def ver_pdf_apartado(archivo: str) -> FileResponse:
-        with almacen() as a:  # solo se abren archivos que la aplicación ya conoce
+        with abrir() as a:  # solo se abren archivos que la aplicación ya conoce
             return enviar_pdf(next((x.ruta for x in _por_revisar(a) if x.ruta == archivo and x.tipo == "PDF"), None))
 
     @app.post("/api/interpretar")
     def interpretar(p: Pregunta) -> dict:
-        with almacen() as a:
+        with abrir() as a:
             proveedores, conceptos = a.proveedores(), a.conceptos()
         anteriores = p.anteriores.filtros() if p.anteriores else None
         r = interprete.interpretar(p.pregunta, date.today(), proveedores, conceptos, anteriores)
@@ -225,14 +217,14 @@ def crear_app(config: Configuracion) -> FastAPI:
     @app.post("/api/excel")
     def excel(b: Descarga) -> Response:
         ahora = datetime.now()
-        with almacen() as a:
+        with abrir() as a:
             contenido = exportar(a, exportador, b.filtros.filtros(), b.pregunta, ahora, b.columnas)
         nombre = f"facturas-{ahora:%Y-%m-%d-%H%M%S}.xlsx"
         return Response(contenido, media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="{nombre}"'})
 
     @app.put("/api/proveedores/{ruc}", status_code=204)
     def nombre_corto(ruc: str, n: NombreCorto) -> None:
-        with almacen() as a:
+        with abrir() as a:
             if not a.poner_nombre_corto(ruc, n.nombre_corto):
                 raise HTTPException(404, "No existe ese proveedor.")
 
