@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from ....aplicacion.buscar import buscar
 from ....aplicacion.exportar import exportar
 from ....aplicacion.interpretar import Interprete
+from ....aplicacion.pagar import FacturaInexistente, marcar_varias
 from ....aplicacion.procesar import procesar
 from ....aplicacion.puertos import Carpeta, Exportador, LectorDocumentos, Repositorio
 from ....dominio.busqueda import COLUMNAS, Filtros, Total
@@ -71,10 +72,18 @@ class Pregunta(BaseModel):
     anteriores: FiltrosEntrada | None = None
 
 
-class Pago(BaseModel):
-    # Por RUC y número: el identificador interno puede cambiar al volver a leer una factura.
+class Referencia(BaseModel):
+    """Por RUC y número: el identificador interno puede cambiar al volver a leer una factura."""
+
     ruc: Annotated[str, Field(pattern=r"^\d{11}$")]
     numero: Annotated[str, Field(max_length=30)]
+
+    @property
+    def clave(self) -> tuple[str, str]:
+        return self.ruc, normalizar_numero(self.numero)
+
+
+class Estatus(BaseModel):
     cancelada: bool
     fecha_pago: Annotated[date, Field(ge=date(2000, 1, 1))] | None = None
 
@@ -83,6 +92,14 @@ class Pago(BaseModel):
         if self.fecha_pago and not self.cancelada:
             raise ValueError("La fecha de pago es solo para facturas canceladas.")
         return self
+
+
+class Pago(Estatus, Referencia):
+    pass
+
+
+class PagoVarias(Estatus):
+    facturas: Annotated[list[Referencia], Field(min_length=1, max_length=100_000)]
 
 
 class NombreCorto(BaseModel):
@@ -241,8 +258,17 @@ def crear_app(
     @app.put("/api/pagos", status_code=204)
     def marcar_pago(p: Pago) -> None:
         with abrir() as a:
-            if not a.marcar_pago(p.ruc, normalizar_numero(p.numero), p.cancelada, p.fecha_pago):
+            if not a.marcar_pago(*p.clave, p.cancelada, p.fecha_pago):
                 raise HTTPException(404, "No encontré esa factura. Vuelve a buscar.")
+
+    @app.put("/api/pagos/varias")
+    def marcar_pagos(p: PagoVarias) -> dict:
+        try:
+            with abrir() as a:
+                cambiadas = marcar_varias(a, [f.clave for f in p.facturas], p.cancelada, p.fecha_pago)
+        except FacturaInexistente:
+            raise HTTPException(404, "Alguna de esas facturas ya no está. No cambié ninguna; vuelve a buscar.") from None
+        return {"cambiadas": [f.model_dump() for f in p.facturas if f.clave in cambiadas]}
 
     @app.put("/api/proveedores/{ruc}", status_code=204)
     def nombre_corto(ruc: str, n: NombreCorto) -> None:

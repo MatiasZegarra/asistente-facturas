@@ -121,6 +121,7 @@ El modelo tendrá entre 3 y 4 mil millones de parámetros. Se elegirá midiendo 
 La referencia es la opción A de `docs/maquetas/barra-lateral.html`. La barra lateral tiene tres secciones con su cantidad y el botón para procesar la carpeta:
 
 - **Facturas:** buscador arriba, menús, una sola tabla y panel de detalle con el cálculo del monto neto. Cada búsqueda reemplaza a la anterior y puede partir de ella. La tabla muestra número, fecha, razón social, emitida a, concepto, total y neto; las columnas se pueden cambiar.
+- **Marcar varias:** cada fila tiene una casilla, y la del encabezado selecciona todo el resultado. Se guardan todas o ninguna, no se tocan las ya canceladas y se puede deshacer. La maqueta es `docs/maquetas/seleccion.html`.
 - **Por revisar:** facturas que no se pudieron usar y PDF que no coinciden con su XML, con su motivo.
 - **No son facturas:** notas de crédito, recibos y otros documentos. No requieren ninguna acción.
 

@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Maqueta: marcar varias facturas</title><link rel="icon" href="data:,"><style>
+:root{color-scheme:light;--ink:#12151c;--soft:#565d6d;--line:#e3e6ee;--edge:#848c9e;--c:#2346e8;--cd:#1936bd;--tint:#e9edff;--rail:#f4f5f9;--warn:#7a4600;--warnbg:#fff1d8}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{height:100%}body{margin:0;display:grid;grid-template-columns:248px minmax(0,1fr) auto;font:16px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:var(--ink);background:#fff}
+h1,h2,h3,p,dl,dd{margin:0}button,input,select{font:inherit;color:inherit}button{border:0;background:none;cursor:pointer;transition:background .16s,border-color .16s}button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid var(--c);outline-offset:2px}
+.p{background:var(--c);color:#fff;border-radius:22px;padding:10px 20px}.p:hover{background:var(--cd)}
+.o{border:1px solid var(--edge);border-radius:22px;padding:9px 18px;background:#fff}.o:hover{background:var(--rail)}
+.a{color:var(--c);padding:4px 0}.a:hover{text-decoration:underline}
+#rail{background:var(--rail);padding:20px 14px;display:flex;flex-direction:column;min-height:0}
+#main{display:flex;flex-direction:column;min-width:0;min-height:0}
+.aviso{font-size:14px;color:var(--warn);background:var(--warnbg);padding:5px 24px;text-align:center}
+.pag h2{font-size:30px;line-height:1.2;letter-spacing:-.022em;font-weight:600;text-wrap:balance}
+.tot{display:flex;flex-wrap:wrap;gap:2px 28px;margin:8px 0 18px;color:var(--soft)}.tot strong{color:var(--ink);font-variant-numeric:tabular-nums}
+.ent{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}.ent>span{color:var(--soft)}
+select{appearance:none;border:1px solid var(--line);background:var(--rail) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23565d6d' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 14px center;border-radius:20px;padding:8px 34px 8px 15px;max-width:100%;cursor:pointer}select:hover{border-color:var(--edge)}select.on{background-color:var(--tint);border-color:var(--c);color:var(--cd)}
+.caja{border:1px solid var(--line);border-radius:14px;overflow:auto;flex:0 1 auto;min-height:220px}
+table{border-collapse:separate;border-spacing:0;width:100%;font-size:15px}th,td{padding:11px 16px;text-align:left;white-space:nowrap;border-bottom:1px solid var(--line)}
+th{position:sticky;top:0;background:#fff;font-weight:500;color:var(--soft);font-size:14px;z-index:1}tr:last-child td{border-bottom:0}
+.n{text-align:right;font-variant-numeric:tabular-nums}.con{max-width:260px;overflow:hidden;text-overflow:ellipsis}
+.pin{position:sticky;left:0;background:#fff}th.pin{z-index:2}tbody tr[data-f]{cursor:pointer}tbody tr[data-f]:hover td{background:#f7f8fc}tr.s td{background:var(--tint)!important}.pin button{color:var(--c);padding:0}
+details{position:relative}summary{list-style:none;cursor:pointer}summary::-webkit-details-marker{display:none}
+.pop{position:absolute;top:calc(100% + 8px);right:0;width:min(440px,80vw);background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 40px #1b28552e;padding:16px;z-index:5}.pop .g{display:grid;grid-template-columns:1fr 1fr;gap:2px 16px;margin-top:8px}.pop label{display:flex;gap:9px;align-items:center;min-height:32px;cursor:pointer}input[type=checkbox]{accent-color:var(--c);width:17px;height:17px;margin:0}.pre{display:flex;gap:18px}
+#fic{width:380px;border-left:1px solid var(--line);padding:24px;overflow:auto}#fic h2{font-size:24px;letter-spacing:-.02em}#fic header{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}#fic p{color:var(--soft)}#fic h3{font-size:16px;margin:26px 0 6px}
+.cu div,.da div{display:flex;justify-content:space-between;gap:16px;padding:8px 0}.cu dd{font-variant-numeric:tabular-nums}.cu .t{border-top:1px solid var(--edge);font-weight:600}.cu .f{background:var(--tint);border-radius:10px;padding:12px;margin:8px -12px 0;font-size:19px;font-weight:600}.da dt{color:var(--soft)}.da dd{text-align:right}
+dialog{border:0;border-radius:18px;padding:26px;width:min(920px,calc(100% - 32px));color:var(--ink)}dialog::backdrop{background:#0b0d1299}dialog h2{font-size:22px;margin-bottom:12px}dialog form{margin-top:20px}dialog li{margin-bottom:10px}dialog .caja+p{margin-top:12px;color:var(--soft)}
+@media(max-width:1180px){#fic{position:fixed;right:0;top:0;bottom:0;background:#fff;box-shadow:-14px 0 44px #1b28552e;z-index:9;max-width:100%}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* Aplicación */
+.suave{color:var(--soft)}.mal{color:#a3162e}.titulo-vacio{padding:20px}
+.nota{background:var(--warnbg);color:var(--warn);border-radius:12px;padding:12px 16px;margin-bottom:18px}
+.pop .campos{display:grid;gap:10px}.pop .campos label{display:grid;gap:3px;min-height:0;cursor:default}.pop input:not([type=checkbox]),#fic input{width:100%;border:1px solid var(--edge);border-radius:8px;padding:8px 10px;background:#fff}
+.mas .pop{right:auto;left:0;width:min(320px,80vw)}.mas summary{border:1px solid var(--line);background:var(--rail);border-radius:20px;padding:8px 15px}.mas summary:hover{border-color:var(--edge)}.mas.on summary{background:var(--tint);border-color:var(--c);color:var(--cd)}
+#fic form{display:flex;gap:8px}#fic .da dd{overflow-wrap:anywhere;min-width:0}
+dialog .lista{max-height:50vh;overflow:auto;padding-left:20px}dialog .lista strong{overflow-wrap:anywhere}
+.ocupado{opacity:.6}
+td.con{max-width:210px}.ent select{max-width:min(260px,100%);text-overflow:ellipsis}
+.ia{color:var(--soft);font-size:15px;margin:-4px 0 14px}
+
+/* Secciones */
+#rail h1{font-size:19px;letter-spacing:-.01em;padding:0 12px 18px}#rail nav{display:grid;gap:4px}
+#rail nav a{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:44px;padding:9px 12px;border-radius:9px;color:inherit;text-decoration:none}#rail nav a:hover{background:#e6e9f2}
+#rail nav a[aria-current]{background:var(--tint);color:var(--cd);font-weight:600}#rail nav span{color:var(--soft);font-weight:400;font-variant-numeric:tabular-nums}
+.car{margin-top:auto;padding-top:20px;font-size:15px}.car b{display:block}.car .o{width:100%;margin-top:10px}.car .a{display:block;text-align:left}.car .suave,.car .mal{overflow-wrap:anywhere}#fic .da dt{white-space:nowrap}
+.pag{flex:1;min-height:0;overflow:auto;padding:28px 36px}#facturas:not([hidden]),#res{display:flex;flex-direction:column}#facturas{overflow:auto}#res{flex:1;min-height:0}#res>*{flex:none}#res>.caja{flex:0 1 auto}
+.comp{display:flex;flex:none;gap:8px;max-width:860px;width:100%;margin-bottom:26px;border:1px solid var(--edge);border-radius:30px;padding:6px;background:#fff}.comp:focus-within{border-color:var(--c);box-shadow:0 0 0 3px #2346e833}.comp input{flex:1;min-width:0;border:0;outline:0;background:none;padding:8px 18px;font-size:17px}
+.acc{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}.baj .pop{right:auto;left:0;width:min(330px,85vw);padding:8px}.cols .pop{right:auto;left:0}
+.baj .pop button{display:block;width:100%;text-align:left;padding:10px 12px;border-radius:9px}.baj .pop button:hover:not(:disabled){background:var(--rail)}.baj .pop strong{font-weight:600}.baj .pop span{display:block;color:var(--soft);font-size:15px}
+.docs{list-style:none;margin:10px 0 36px;padding:0;max-width:900px}.docs li{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:15px 0;border-bottom:1px solid var(--line)}.docs strong{font-weight:600;overflow-wrap:anywhere}.docs p{color:var(--soft)}.docs a{flex:none;color:inherit;text-decoration:none}.pag>.suave{max-width:70ch;margin-top:6px}
+@media(max-height:620px){#res{flex:none}.caja{max-height:none}}
+@media(max-width:780px){body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}#rail{padding:12px 16px;gap:8px}#rail h1{padding:0}#rail nav{display:flex;overflow-x:auto}#rail nav a{white-space:nowrap}.car{margin:0;padding:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px}.car .o{width:auto;margin:0}.pag{padding:18px 16px}.pag h2{font-size:24px}#res{flex:none}.docs li{align-items:flex-start;flex-direction:column;gap:10px}}
+
+/* Estatus y fecha de pago, dentro de la tabla */
+td.pago{padding-top:5px;padding-bottom:5px;cursor:default}.pago select{width:132px;padding:6px 30px 6px 12px;background-color:#fff;border-color:var(--edge)}.pago input{border:1px solid var(--edge);border-radius:8px;padding:5px 8px;background:#fff}.pago input:disabled{opacity:.45}
+
+/* Propuesta: selección */
+th.ele,td.ele{width:48px;min-width:48px;padding:0;text-align:center;position:sticky;left:0;background:#fff}th.ele{z-index:2}
+.ele label{display:grid;place-items:center;height:44px;cursor:pointer}.ele input{width:18px;height:18px;margin:0}
+th.pin,td.pin{left:48px}tr.m td{background:var(--tint)!important}
+.sel{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:14px;background:var(--tint);border-radius:14px;padding:8px 8px 8px 16px}
+.sel .sumas{color:var(--soft)}.sel .sumas b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+.sel label{display:flex;gap:8px;align-items:center;margin-left:auto}.sel input{border:1px solid var(--edge);border-radius:8px;padding:7px 10px;background:#fff}
+dialog .bot{display:flex;gap:10px;justify-content:flex-end;margin-top:22px}#conf{width:min(480px,calc(100% - 32px))}
+</style></head><body>
+<aside id="rail"><h1>Asistente de facturas</h1><nav><a href="#" aria-current="page">Facturas <span>14</span></a><a href="#">Por revisar <span>7</span></a><a href="#">No son facturas <span>2</span></a></nav>
+<div class="car"><button class="o">Procesar carpeta</button></div></aside>
+<main id="main"><div class="aviso">Maqueta con facturas ficticias. Aquí no se guarda nada.</div>
+<section class="pag" id="facturas"><form class="comp"><input aria-label="Buscar" value="facturas de noviembre y diciembre"><button class="p" type="button">Buscar</button></form><div id="res"></div></section></main>
+<dialog id="conf" aria-labelledby="ct"><h2 id="ct"></h2><p id="cp" class="suave"></p><div class="bot"><button class="o" id="no">Volver</button><button class="p" id="si">Marcar como canceladas</button></div></dialog>
+<script>
+const $=(i)=>document.getElementById(i),P=["ANDINA DE REDES Y SERVICIOS S.A.C.","SERVICIOS DE LIMPIEZA DEL NORTE S.A.C.","DISTRIBUIDORA PAPELERA DEL SUR S.A.","MANTENIMIENTO VEGA E.I.R.L."];
+const F=[["F001-0305","05/11/2026",0,"PEN",1003,"2026-11-20"],["F001-0306","05/11/2026",0,"USD",377.6],["F002-1187","12/11/2026",1,"PEN",2832],["E001-45","18/11/2026",3,"PEN",1357],["F001-0091","20/11/2026",2,"USD",324.5],["F001-0092","24/11/2026",2,"PEN",755.2,"2026-12-01"],["F002-1201","02/12/2026",1,"PEN",2832],["F001-0318","05/12/2026",0,"USD",1003],["F001-0099","09/12/2026",2,"PEN",418.9],["E001-52","14/12/2026",3,"PEN",690.3],["F002-1215","16/12/2026",1,"PEN",2832],["F001-0104","21/12/2026",2,"USD",212.4]]
+ .map(([n,f,p,m,t,g],id)=>({id,n,f,p:P[p],m,t,c:!!g,g:g||""}));
+let sel=new Set(),filtro="",vis=[],fecha="",msg="",ultimas=null;
+const S={PEN:"S/",USD:"US$"},din=(v)=>v.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2}),pl=(n,a,b)=>`${n} ${n===1?a:b}`;
+const sumas=(l)=>["USD","PEN"].filter((m)=>l.some((f)=>f.m===m)).map((m)=>`<b>${S[m]} ${din(l.filter((f)=>f.m===m).reduce((a,f)=>a+f.t,0))}</b>`).join(" · ");
+const buscar=()=>{vis=F.filter((f)=>!filtro||String(f.c)===filtro);sel.clear();fecha="";ultimas=null;msg=""};
+function pintar(foco){const e=vis.filter((f)=>sel.has(f.id)),x=document.querySelector(".caja")?.scrollTop||0;
+$("res").innerHTML=`<h2>${pl(vis.length,"factura","facturas")} del 01/11/2026 al 31/12/2026${filtro==="false"?" sin cancelar":filtro?" canceladas":""}</h2><div class="tot"><span>Total ${sumas(vis)}</span></div>
+<div class="ent"><span>Entendí:</span><select class="on"><option>Del 01/11/2026 al 31/12/2026</option></select><select><option>Ambas monedas</option></select><select><option>Todos los proveedores</option></select><select id="es" aria-label="Estatus" class="${filtro?"on":""}">${[["","Todos los estatus"],["false","Sin cancelar"],["true","Canceladas"]].map(([v,t])=>`<option value="${v}"${v===filtro?" selected":""}>${t}</option>`).join("")}</select></div>
+${e.length?`<div class="sel" role="region" aria-label="Facturas seleccionadas"><strong>${pl(e.length,"seleccionada","seleccionadas")}</strong><span class="sumas">${sumas(e)}</span><button class="a" id="quitar">Quitar selección</button><label title="Opcional">Fecha de pago <input type="date" id="fe" value="${fecha}"></label><button class="p" id="marcar">Marcar como canceladas</button></div>`
+:`<div class="acc"><button class="o">Total por proveedor</button><button class="o">Columnas (7)</button><button class="p">Descargar Excel</button><span class="suave" role="status">${msg}</span>${ultimas?'<button class="a" id="des">Deshacer</button>':""}</div>`}
+<div class="caja" tabindex="0"><table><thead><tr><th class="ele"><label title="Seleccionar todas"><input type="checkbox" id="todas" aria-label="Seleccionar todas las facturas del resultado"></label></th><th class="pin">Nro. de factura</th><th>Fecha de emisión</th><th>Razón social</th><th>Estatus</th><th>Fecha de pago</th><th>Moneda</th><th class="n">Importe total</th></tr></thead><tbody>
+${vis.map((f)=>`<tr class="${sel.has(f.id)?"m":""}"><td class="ele"><label><input type="checkbox" data-i="${f.id}" aria-label="Seleccionar ${f.n}"${sel.has(f.id)?" checked":""}></label></td><td class="pin"><button>${f.n}</button></td><td>${f.f}</td><td class="con">${f.p}</td><td class="pago"><select data-e="${f.id}" class="${f.c?"on":""}"><option value=""></option><option value="1"${f.c?" selected":""}>Cancelado</option></select></td><td class="pago"><input type="date" value="${f.g}"${f.c?"":" disabled"}></td><td>${f.m==="USD"?"Dólares":"Soles"}</td><td class="n">${din(f.t)}</td></tr>`).join("")}</tbody></table></div>`;
+$("todas").checked=vis.length>0&&e.length===vis.length;$("todas").indeterminate=e.length>0&&e.length<vis.length;document.querySelector(".caja").scrollTop=x;if(foco)document.querySelector(foco)?.focus()}
+$("res").onchange=(ev)=>{const t=ev.target;if(t.id==="todas"){sel=new Set(t.checked?vis.map((f)=>f.id):[]);pintar("#todas")}else if(t.dataset.i){const i=+t.dataset.i;t.checked?sel.add(i):sel.delete(i);pintar(`[data-i="${i}"]`)}else if(t.id==="fe")fecha=t.value;else if(t.id==="es"){filtro=t.value;buscar();pintar("#es")}else if(t.dataset.e){const f=F[t.dataset.e];f.c=!!t.value;f.g="";ultimas=null;msg=`Guardado: ${f.n} ${f.c?"cancelada":"sin cancelar"}`;pintar()}};
+$("res").onclick=(ev)=>{const t=ev.target;if(t.id==="quitar"){sel.clear();pintar("#todas")}else if(t.id==="marcar"){const e=vis.filter((f)=>sel.has(f.id)),n=e.filter((f)=>!f.c),y=e.length-n.length;if(!n.length){sel.clear();msg="Las que elegiste ya estaban canceladas. No cambié nada.";return pintar()}
+$("ct").textContent=`¿Marcar ${pl(n.length,"factura como cancelada","facturas como canceladas")}?`;$("cp").innerHTML=`Suman ${sumas(n)}. ${fecha?`Fecha de pago: ${fecha.split("-").reverse().join("/")}.`:"Quedarán sin fecha de pago."}${y?` ${y===1?"Otra ya estaba cancelada y no cambia":`Otras ${y} ya estaban canceladas y no cambian`}.`:""}`;$("conf").showModal()}
+else if(t.id==="des"){ultimas.forEach((f)=>{f.c=false;f.g=""});msg=`Deshecho: ${pl(ultimas.length,"factura volvió","facturas volvieron")} a blanco`;ultimas=null;pintar("#todas")}};
+$("no").onclick=()=>$("conf").close();$("si").onclick=()=>{const e=vis.filter((f)=>sel.has(f.id)),n=e.filter((f)=>!f.c),y=e.length-n.length;n.forEach((f)=>{f.c=true;f.g=fecha});ultimas=n;msg=`${pl(n.length,"factura marcada","facturas marcadas")}${y?`; ${y} ya ${y===1?"estaba cancelada":"estaban canceladas"}`:""}`;sel.clear();fecha="";$("conf").close();pintar("#des")};
+buscar();pintar();
+</script></body></html>

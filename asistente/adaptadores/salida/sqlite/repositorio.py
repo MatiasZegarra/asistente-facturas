@@ -191,7 +191,7 @@ class RepositorioSQLite:
         self._db.execute("UPDATE facturas SET receptor = ? WHERE id = ?", (receptor, factura_id))
 
     def marcar_pago(self, ruc: str, clave: str, cancelada: bool, fecha: date | None) -> bool:
-        if self.buscar_referencia(ruc, clave) is None:
+        if not self._db.execute("SELECT 1 FROM facturas WHERE ruc = ? AND clave = ?", (ruc, clave)).fetchone():
             return False
         if cancelada:
             self._db.execute(

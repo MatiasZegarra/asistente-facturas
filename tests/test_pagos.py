@@ -1,5 +1,7 @@
 """Estatus y fecha de pago, que la persona marca a mano."""
 import io
+import time
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -9,7 +11,9 @@ from fastapi.testclient import TestClient
 
 from asistente.__main__ import construir
 from asistente.adaptadores.salida.lectores import documentos
+from asistente.adaptadores.salida.lectores.xml import leer_xml
 from asistente.aplicacion.buscar import buscar, describir
+from asistente.aplicacion.pagar import FacturaInexistente, marcar_varias
 from asistente.configuracion import Configuracion
 from asistente.dominio.busqueda import Filtros
 from ejemplos import generar as g
@@ -152,3 +156,48 @@ def test_api(cliente):
     assert marcar(cancelada=False) == 204 and ver(cancelada=True) == []
     r = cliente.post("/api/interpretar", json={"pregunta": "facturas sin cancelar"}).json()
     assert r["filtros"]["cancelada"] is False
+
+
+def test_marcar_varias_respeta_las_ya_canceladas_y_se_puede_deshacer(dos):
+    a, b = dos.facturas()
+    dos.marcar_pago(*clave(a), True, date(2026, 11, 1))
+    todas = [clave(a), clave(b), clave(b)]
+    cambiadas = marcar_varias(dos, todas, True, DIA)
+    assert cambiadas == {clave(b)}
+    assert [f.fecha_pago for f in dos.facturas()] == [date(2026, 11, 1), DIA]
+    assert marcar_varias(dos, cambiadas, False) == {clave(b)}
+    assert [f.cancelada for f in dos.facturas()] == [True, False]
+
+
+def test_marcar_varias_guarda_todas_o_ninguna(dos, monkeypatch):
+    a, b = dos.facturas()
+    with pytest.raises(FacturaInexistente):
+        marcar_varias(dos, [clave(a), (a.ruc, "F999-9")], True)
+    original = dos.marcar_pago
+    with monkeypatch.context() as m, pytest.raises(ZeroDivisionError):
+        m.setattr(dos, "marcar_pago", lambda ruc, *r: original(ruc, *r) if ruc == a.ruc else 1 / 0)
+        marcar_varias(dos, [clave(a), clave(b)], True)
+    assert [f.cancelada for f in dos.facturas()] == [False, False]
+
+
+def test_api_de_varias(cliente):
+    f = cliente.post("/api/buscar", json={"filtros": {}}).json()["facturas"][0]
+    una = {"ruc": f["ruc"], "numero": f["numero"]}
+    enviar = lambda **datos: cliente.put("/api/pagos/varias", json={"facturas": [una], **datos})
+    assert enviar(cancelada=True, fecha_pago="2026-12-05").json() == {"cambiadas": [una]}
+    assert enviar(cancelada=True, fecha_pago="2026-12-09").json() == {"cambiadas": []}
+    assert cliente.post("/api/buscar", json={"filtros": {}}).json()["facturas"][0]["fecha_pago"] == "2026-12-05"
+    assert enviar(cancelada=False).json() == {"cambiadas": [una]}
+    assert enviar(cancelada=False, fecha_pago="2026-12-05").status_code == 422
+    assert enviar(cancelada=True, facturas=[]).status_code == 422
+    assert enviar(cancelada=True, facturas=[una, {**una, "numero": "F999-9"}]).status_code == 404
+
+
+def test_marcar_miles_es_rapido(almacen):
+    base = leer_xml(g.xml(F))
+    with almacen.transaccion():
+        for i in range(3000):
+            almacen.guardar_factura(replace(base, numero=f"F001-{i + 1}"), f"{i}.xml")
+    inicio = time.perf_counter()
+    assert len(marcar_varias(almacen, [clave(f) for f in almacen.facturas()], True, DIA)) == 3000
+    assert time.perf_counter() - inicio < 2

@@ -17,7 +17,8 @@ const VACIO = {
 
 let estado = null;
 // La única búsqueda en pantalla: cada una reemplaza a la anterior.
-const vista = { pregunta: "", filtros: { ...VACIO }, columnas: null, abierto: false, aviso: "", conIA: false, correcciones: {}, datos: null, turno: 0 };
+const vista = { pregunta: "", filtros: { ...VACIO }, columnas: null, abierto: false, aviso: "", conIA: false, correcciones: {}, datos: null, turno: 0,
+  elegidas: new Set(), fechaPago: "", mensaje: "", deshacer: null }; // selección para marcar varias, por id
 
 /* Utilidades */
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -78,16 +79,19 @@ const PAGO = {
 };
 function tabla(filas, columnas, etiquetas, abrible) {
   const clase = (k, i) => ` class="${NUMEROS.has(k) ? "n" : ""}${LARGOS.has(k) ? " con" : ""}${i ? "" : " pin"}"`;
-  const cabecera = columnas.map((k, i) => `<th scope="col"${clase(k, i)}>${etiquetas[k]}</th>`).join("");
+  const cabecera = (abrible ? '<th class="ele"><label title="Seleccionar todas"><input type="checkbox" data-todas aria-label="Seleccionar todas las facturas del resultado"></label></th>' : "")
+    + columnas.map((k, i) => `<th scope="col"${clase(k, i)}>${etiquetas[k]}</th>`).join("");
   const cuerpo = filas.map((r) => {
     const celdas = columnas.map((k, i) => {
       if (PAGO[k]) return `<td class="pago${i ? "" : " pin"}">${PAGO[k](r)}</td>`;
       const v = esc(valor(k, r));
       return `<td${clase(k, i)}${LARGOS.has(k) ? ` title="${v}"` : ""}>${abrible && !i ? `<button>${v}</button>` : v}</td>`;
     });
-    return `<tr${abrible ? ` data-f="${r.id}"` : ""}>${celdas.join("")}</tr>`;
+    if (!abrible) return `<tr>${celdas.join("")}</tr>`;
+    const si = vista.elegidas.has(r.id);
+    return `<tr data-f="${r.id}"${si ? ' class="m"' : ""}><td class="ele"><label><input type="checkbox" data-elegir aria-label="Seleccionar ${esc(r.numero)}"${si ? " checked" : ""}></label></td>${celdas.join("")}</tr>`;
   });
-  return `<table><thead><tr>${cabecera}</tr></thead><tbody>${cuerpo.join("")}</tbody></table>`;
+  return `<table${abrible ? ' class="elegible"' : ""}><thead><tr>${cabecera}</tr></thead><tbody>${cuerpo.join("")}</tbody></table>`;
 }
 
 /* Resultado de una búsqueda */
@@ -153,7 +157,41 @@ function acciones(b, columnas) {
       <button data-excel="todas"><strong>Formato completo</strong><span>Las 16 columnas de siempre</span></button>
       <button data-excel="vista"${columnas.length ? "" : " disabled"}><strong>Solo las columnas que veo</strong><span>${plural(columnas.length, "columna marcada", "columnas marcadas")} en “Columnas”</span></button></div></details>`;
 }
-function pintar(b) {
+const elegidas = () => vista.datos.facturas.filter((f) => vista.elegidas.has(f.id));
+function sumas(facturas) {
+  return Object.keys(MONEDA).map((m) => {
+    // En céntimos enteros, para no arrastrar errores de decimales.
+    const propias = facturas.filter((f) => f.moneda === m);
+    return propias.length ? `<b>${MONEDA[m][1]} ${dinero(propias.reduce((s, f) => s + Math.round(Number(f.total) * 100), 0) / 100)}</b>` : "";
+  }).filter(Boolean).join(" · ");
+}
+function barra(b) {
+  const e = b.filtros.agrupar_por_proveedor ? [] : elegidas();
+  if (!e.length) return `<div class="acc">${acciones(b, columnasDe(b))}<span class="suave" data-msg role="status">${esc(b.mensaje)}</span>${b.deshacer ? '<button class="a" data-deshacer>Deshacer</button>' : ""}</div>`;
+  return `<div class="sel" role="region" aria-label="Facturas seleccionadas"><strong>${plural(e.length, "seleccionada", "seleccionadas")}</strong><span class="sumas">${sumas(e)}</span>
+    <button class="a" data-quitar>Quitar selección</button><label title="Opcional">Fecha de pago <input type="date" data-fecha-varias min="2000-01-01" max="2099-12-31" value="${b.fechaPago}"></label>
+    <button class="p" data-marcar>Marcar como canceladas</button><span class="suave" data-msg role="status"></span></div>`;
+}
+/* Solo la barra y las casillas: volver a dibujar miles de filas en cada clic sería lento. */
+function pintarSeleccion() {
+  const lugar = $("res").querySelector("[data-barra]");
+  if (!lugar) return;
+  lugar.innerHTML = barra(vista);
+  document.querySelectorAll("tr[data-f]").forEach((fila) => {
+    const si = vista.elegidas.has(Number(fila.dataset.f));
+    fila.classList.toggle("m", si);
+    fila.querySelector("[data-elegir]").checked = si;
+  });
+  marcarTodas();
+}
+function marcarTodas() {
+  const todas = $("res").querySelector("[data-todas]");
+  if (!todas) return;
+  const n = vista.elegidas.size;
+  todas.checked = n > 0 && n === vista.datos.facturas.length;
+  todas.indeterminate = n > 0 && !todas.checked;
+}
+function pintar(b, conservar = b.abierto) {
   const { facturas, totales, grupos } = b.datos;
   if (!estado.facturas) {
     $("res").innerHTML = `<h2>Todavía no hay facturas</h2><p class="suave">Pulsa “Procesar carpeta” para leer tus XML y PDF.</p>`;
@@ -168,8 +206,9 @@ function pintar(b) {
   $("res").innerHTML = `${b.aviso ? `<div class="nota">${esc(b.aviso)}</div>` : ""}<h2>${esc(titulo(b))}</h2>
     <div class="tot">${sumas || "<span>Cambia o quita un filtro para ampliar la búsqueda.</span>"}</div>${menus(b)}
     ${Object.entries(b.correcciones).map(([de, a]) => `<p class="ia">Leí “${esc(de)}” como <strong>${esc(a)}</strong>.</p>`).join("")}${b.conIA && !b.aviso ? '<p class="ia">Interpretado con la IA local. Comprueba que los filtros sean los que querías.</p>' : ""}
-    ${facturas.length ? `<div class="acc">${acciones(b, columnas)}<span class="suave" data-msg role="status"></span></div><div class="caja" tabindex="0" role="region" aria-label="Resultado">${cuerpo}</div>` : ""}`;
-  if (b.abierto) document.querySelector(".caja")?.scrollTo(...lugar); // al marcar columnas no se pierde el lugar
+    ${facturas.length ? `<div data-barra>${barra(b)}</div><div class="caja" tabindex="0" role="region" aria-label="Resultado">${cuerpo}</div>` : ""}`;
+  marcarTodas();
+  if (conservar) document.querySelector(".caja")?.scrollTo(...lugar); // al marcar columnas no se pierde el lugar
 }
 async function actualizar(foco) {
   const b = vista;
@@ -178,7 +217,8 @@ async function actualizar(foco) {
   try {
     const datos = await json("/api/buscar", { filtros: b.filtros });
     if (turno !== b.turno) return; // ya hay una búsqueda más nueva
-    b.datos = datos;
+    // La selección es de este resultado: nunca se marcan facturas que ya no se ven.
+    Object.assign(b, { datos, elegidas: new Set(), fechaPago: "", mensaje: "", deshacer: null });
     pintar(b);
     if (foco) $("res").querySelector(foco)?.focus();
   } catch (e) {
@@ -257,6 +297,8 @@ function marcarPago(control) {
     if (mensaje) mensaje.textContent = texto;
   };
   mostrar(pago);
+  Object.assign(vista, { deshacer: null, mensaje: "" });
+  $("res").querySelector("[data-deshacer]")?.remove();
   guardando = guardando.then(() => pedir("/api/pagos", { ruc: r.ruc, numero: r.numero, ...pago }, "PUT")).then(
     () => avisar(`Guardado: ${r.numero}${pago.cancelada ? ` cancelada${pago.fecha_pago ? ` el ${dia(pago.fecha_pago)}` : ""}` : " sin cancelar"}`),
     (e) => {
@@ -265,8 +307,71 @@ function marcarPago(control) {
     },
   );
 }
+const referencia = ({ ruc, numero }) => ({ ruc, numero });
+const llave = (f) => `${f.ruc} ${f.numero}`;
+/* Guarda varias a la vez: todas o ninguna. `alTerminar` recibe las que cambiaron. */
+function guardarVarias(facturas, pago, alTerminar) {
+  const { datos } = vista;
+  document.querySelectorAll("[data-marcar], [data-deshacer]").forEach((x) => (x.disabled = true));
+  guardando = guardando.then(() => pedir("/api/pagos/varias", { facturas: facturas.map(referencia), ...pago }, "PUT")).then((r) => r.json()).then(
+    ({ cambiadas }) => {
+      if (vista.datos !== datos) return void actualizar(); // hubo otra búsqueda mientras se guardaba
+      const claves = new Set(cambiadas.map(llave));
+      const nuevas = facturas.filter((f) => claves.has(llave(f)));
+      nuevas.forEach((f) => Object.assign(f, pago));
+      alTerminar(nuevas);
+      pintar(vista, true);
+      $("res").querySelector(vista.deshacer ? "[data-deshacer]" : "[data-todas]")?.focus();
+    },
+    (e) => {
+      if (vista.datos !== datos) return;
+      pintarSeleccion();
+      $("res").querySelector("[data-msg]").textContent = `No se guardó ninguna. ${e.message}`;
+    },
+  );
+}
+function pedirMarcar() {
+  const todas = elegidas();
+  const nuevas = todas.filter((f) => !f.cancelada);
+  const ya = todas.length - nuevas.length;
+  if (!nuevas.length) {
+    Object.assign(vista, { elegidas: new Set(), mensaje: "Las que elegiste ya estaban canceladas. No cambié nada.", deshacer: null });
+    pintarSeleccion();
+    return;
+  }
+  const fecha = vista.fechaPago || null;
+  $("ct").textContent = `¿Marcar ${plural(nuevas.length, "factura como cancelada", "facturas como canceladas")}?`;
+  $("cp").innerHTML = `Suman ${sumas(nuevas)}. ${fecha ? `Fecha de pago: ${dia(fecha)}.` : `${nuevas.length === 1 ? "Quedará" : "Quedarán"} sin fecha de pago.`}${ya ? ` ${ya === 1 ? "Otra ya estaba cancelada y no cambia" : `Otras ${ya} ya estaban canceladas y no cambian`}.` : ""}`;
+  $("conf").returnValue = "";
+  $("conf").onclose = () => {
+    if ($("conf").returnValue !== "si") return;
+    guardarVarias(todas, { cancelada: true, fecha_pago: fecha }, (marcadas) => {
+      const otras = todas.length - marcadas.length;
+      const mensaje = `${plural(marcadas.length, "factura marcada", "facturas marcadas")}${otras ? `; ${otras} ya ${otras === 1 ? "estaba cancelada" : "estaban canceladas"}` : ""}`;
+      Object.assign(vista, { elegidas: new Set(), fechaPago: "", mensaje, deshacer: marcadas.length ? marcadas : null });
+    });
+  };
+  $("conf").showModal();
+}
+function deshacer() {
+  guardarVarias(vista.deshacer, { cancelada: false, fecha_pago: null }, (f) => {
+    Object.assign(vista, { mensaje: `Deshecho: ${plural(f.length, "factura volvió", "facturas volvieron")} a blanco`, deshacer: null });
+  });
+}
 $("res").addEventListener("change", (e) => {
   if (e.target.dataset.pago) return marcarPago(e.target);
+  if ("fechaVarias" in e.target.dataset) {
+    if (!e.target.value || e.target.value >= "2000") vista.fechaPago = e.target.value;
+    return;
+  }
+  if ("todas" in e.target.dataset) {
+    vista.elegidas = new Set(e.target.checked ? vista.datos.facturas.map((f) => f.id) : []);
+    return pintarSeleccion();
+  }
+  if ("elegir" in e.target.dataset) {
+    vista.elegidas[e.target.checked ? "add" : "delete"](Number(e.target.closest("tr").dataset.f));
+    return pintarSeleccion();
+  }
   const { k } = e.target.dataset;
   const v = e.target.value;
   if (k === "periodo") {
@@ -288,11 +393,17 @@ $("res").addEventListener("submit", (e) => {
   cambiar(Object.fromEntries([...new FormData(e.target)].map(([k, v]) => [k, v.trim() || null])), ".mas summary");
 });
 $("res").addEventListener("click", (e) => {
-  if (e.target.closest(".pago")) return; // editar no abre el detalle
+  if (e.target.closest(".pago, .ele")) return; // editar o seleccionar no abre el detalle
   const t = e.target.closest("button") ?? e.target;
   const fila = t.closest("[data-f]");
   if (fila) ficha(vista, Number(fila.dataset.f), fila);
-  else if (t.matches("[data-excel]")) descargar(t.dataset.excel);
+  else if (t.matches("[data-marcar]")) pedirMarcar();
+  else if (t.matches("[data-deshacer]")) deshacer();
+  else if (t.matches("[data-quitar]")) {
+    vista.elegidas = new Set();
+    pintarSeleccion();
+    $("res").querySelector("[data-todas]").focus();
+  } else if (t.matches("[data-excel]")) descargar(t.dataset.excel);
   else if (t.matches("[data-limpiar]")) {
     vista.pregunta = $("q").value = "";
     Object.assign(vista, { conIA: false, correcciones: {} });
@@ -439,7 +550,7 @@ $("f").onsubmit = (e) => {
   if (texto && estado) buscar(texto);
 };
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || $("d").open) return;
+  if (e.key !== "Escape" || $("d").open || $("conf").open) return;
   const abierto = document.querySelector("details[open]");
   if (abierto) {
     abierto.open = vista.abierto = false;
