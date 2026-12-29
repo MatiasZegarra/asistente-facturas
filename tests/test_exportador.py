@@ -38,7 +38,7 @@ def calcular(hoja, celda):
 
 def test_columnas_en_orden(lleno):
     hoja = abrir(lleno)["Facturas"]
-    assert [c.value for c in hoja[1]] == list(CABECERAS) and len(CABECERAS) == 16 and CABECERAS[-1] == "EMITIDA A"
+    assert [c.value for c in hoja[1]] == list(CABECERAS) and len(CABECERAS) == 16 and CABECERAS[-2:] == ("ESTATUS", "FECHA DE PAGO")
     assert hoja.max_row == 13
 
 
@@ -57,7 +57,7 @@ def test_datos_de_una_fila(lleno):
     fila = [c.value for c in abrir(lleno, f)["Facturas"][2]]
     assert fila[0] == "F001-0305" and fila[1].date().isoformat() == "2026-11-05"
     assert fila[2:6] == ["ANDINA DE REDES Y SERVICIOS S.A.C.", 20000000001, "Servicio de internet, noviembre 2026", "DÓLARES"]
-    assert fila[9] == "=I2*12%" and fila[12:] == [None, None, None, g.RECEPTOR[1]]
+    assert fila[9] == "=I2*12%" and fila[12:] == [None, g.RECEPTOR[1], None, None]
 
 
 def test_diferencia_de_un_centimo_respeta_el_xml(almacen):

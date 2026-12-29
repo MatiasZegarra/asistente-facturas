@@ -1,4 +1,4 @@
-"""Adaptador del puerto Exportador: crea el Excel con las 15 columnas de trabajo habituales y, al final, a quién se emite."""
+"""Adaptador del puerto Exportador: crea el Excel con las 16 columnas de trabajo. Las dos últimas son el estatus y la fecha de pago."""
 import io
 import math
 import textwrap
@@ -11,11 +11,12 @@ from ....dominio.busqueda import COLUMNAS, Filtros, Resultado
 
 CABECERAS = (
     "NRO. DE FACTURA", "FECHA DE EMISIÓN", "RAZÓN SOCIAL", "RUC", "CONCEPTO", "MONEDA", "IMPORTE", "IGV",
-    "IMPORTE TOTAL", "DETRACCIÓN (12%)", "RETENCIÓN", "MONTO NETO", "ESTATUS", "FECHA DE PAGO", "COMENTARIOS",
-    "EMITIDA A",
+    "IMPORTE TOTAL", "DETRACCIÓN (12%)", "RETENCIÓN", "MONTO NETO", "COMENTARIOS", "EMITIDA A",
+    "ESTATUS", "FECHA DE PAGO",
 )
+ULTIMAS = ("estatus", "fecha_pago")  # siempre al final, aunque en la pantalla estén en otro lugar
 MONTOS = {"importe", "igv", "total", "detraccion", "retencion", "neto"}
-ANCHOS = (14, 12, 24, 13, 40, 10, 13, 12, 13, 13, 12, 13, 12, 12, 40, 28)
+ANCHOS = (14, 12, 24, 13, 40, 10, 13, 12, 13, 13, 12, 13, 40, 28, 12, 12)
 RESALTADAS = {"MONTO NETO", "FECHA DE PAGO"}
 MONEDA_EXCEL = {"USD": "DÓLARES", "PEN": "SOLES"}
 MONTO = '_-* #,##0.00_-;\\-* #,##0.00_-;_-* "-"??_-;_-@_-'
@@ -39,7 +40,8 @@ def _alto(*celdas: tuple[str, int]) -> float:
 
 def _crear(resultado: Resultado, filtros: Filtros, busqueda: list[tuple[str, str | int]], columnas: list[str] | None) -> bytes:
     """Sin `columnas` se usa el formato completo de trabajo."""
-    elegidas = list(columnas or COLUMNAS)
+    pedidas = columnas or COLUMNAS
+    elegidas = [k for k in pedidas if k not in ULTIMAS] + [k for k in ULTIMAS if k in pedidas]
     if MONTOS & set(elegidas) and "moneda" not in elegidas and len({f.moneda for f in resultado.facturas}) > 1:
         elegidas.insert(next(i for i, k in enumerate(elegidas) if k in MONTOS), "moneda")  # sin ella los montos se confundirían
     salida = io.BytesIO()

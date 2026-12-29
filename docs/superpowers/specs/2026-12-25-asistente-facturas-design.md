@@ -21,7 +21,7 @@ Buscar facturas electrónicas de SUNAT escribiendo con palabras propias y descar
 | Fuente de los datos | XML; PDF como respaldo |
 | Montos y filtros | Código y SQLite, nunca la IA |
 | Pantalla | Secciones en la barra lateral (opción A de `docs/maquetas/barra-lateral.html`, 2026-12-27), con resumen de 7 columnas |
-| Excel | Formato completo: las 15 columnas y, al final, "Emitida a". Opcional: solo las columnas de la pantalla |
+| Excel | Formato completo de 16 columnas; las dos últimas son estatus y fecha de pago (desde el 2026-12-28). Opcional: solo las columnas de la pantalla |
 | Detracción | Con decimales, en la moneda de la factura |
 | Desarrollo | Mac con facturas ficticias; uso real en Windows |
 | Código | Repositorio privado; público como portafolio después de revisarlo |
@@ -66,9 +66,9 @@ La ruta indicada es la del XML UBL. "Comprobado" significa que coincidió con la
 | 10 | Detracción (12%) | Fórmula: importe total × porcentaje del XML; 0 si no indica detracción | Sí |
 | 11 | Retención | 0; si un XML la indica, la factura va a revisión hasta definir la regla | Siempre 0 o vacía en el Excel |
 | 12 | Monto neto | Fórmula: total − detracción − retención | Sí |
-| 13-14 | Estatus, fecha de pago | Lo que la persona marca en la pantalla (desde el 2026-12-28): `CANCELADO`, que significa pagada, y su fecha. Se guardan por RUC y número en la tabla `pagos`, así que no se pierden al volver a leer la factura | No aplica |
-| 15 | Comentarios | Encabezado con celdas vacías | No aplica |
-| 16 | Emitida a | Nombre legal del receptor (`AccountingCustomerParty`); en PDF, junto a "Señores" o "Cliente" | No |
+| 13 | Comentarios | Encabezado con celdas vacías | No aplica |
+| 14 | Emitida a | Nombre legal del receptor (`AccountingCustomerParty`); en PDF, junto a "Señores" o "Cliente" | No |
+| 15-16 | Estatus, fecha de pago | Lo que la persona marca en la pantalla (desde el 2026-12-28): `CANCELADO`, que significa pagada, y su fecha. Se guardan por RUC y número en la tabla `pagos`, así que no se pierden al volver a leer la factura | No aplica |
 
 El monto de detracción del XML viene en soles aunque la factura sea en dólares. Por eso se usa el porcentaje y no ese monto.
 

@@ -11,7 +11,7 @@ from .texto import plano
 # Datos de una factura que se pueden elegir para el Excel, en el orden del formato completo.
 COLUMNAS = (
     "numero", "fecha", "nombre", "ruc", "concepto", "moneda", "importe", "igv", "total", "detraccion", "retencion", "neto",
-    "estatus", "fecha_pago", "comentarios", "receptor",
+    "comentarios", "receptor", "estatus", "fecha_pago",
 )
 
 

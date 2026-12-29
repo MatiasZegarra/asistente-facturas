@@ -77,8 +77,12 @@ def test_excel_con_estatus_y_fecha(dos):
         return [[c.value for c in fila] for fila in hoja.iter_rows(min_row=2)], hoja
 
     completo, hoja = filas()
-    assert [(f[12], f[13] and f[13].date(), f[14]) for f in completo] == [("CANCELADO", DIA, None), (None, None, None)]
-    assert hoja["N2"].number_format == "dd/mm/yyyy"
+    assert [(f[14], f[15] and f[15].date(), f[12]) for f in completo] == [("CANCELADO", DIA, None), (None, None, None)]
+    assert [c.value for c in hoja[1]][-2:] == ["ESTATUS", "FECHA DE PAGO"]
+    assert hoja["P2"].number_format == "dd/mm/yyyy"
+    # Van al final aunque en la pantalla estén en otro lugar.
+    hoja = filas(["numero", "estatus", "fecha_pago", "receptor", "total"])[1]
+    assert [c.value for c in hoja[1]] == ["NRO. DE FACTURA", "EMITIDA A", "MONEDA", "IMPORTE TOTAL", "ESTATUS", "FECHA DE PAGO"]
     assert [f[1] for f in filas(["numero", "estatus"])[0]] == ["CANCELADO", None]
 
 
