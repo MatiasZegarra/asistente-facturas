@@ -96,12 +96,6 @@ def test_lo_entendido_se_conserva_aunque_falte_algo():
     assert leer("facturas de noviembre de mantenimiento preventivo").filtros == Filtros(**NOV)
 
 
-@pytest.mark.parametrize("texto", ["facturas pendientes de pago", "facturas pagadas en noviembre", "qué facturas faltan pagar"])
-def test_avisa_que_no_lleva_pagos(texto):
-    r = leer(texto)
-    assert "pago" in r.aviso and r.sin_entender == ""
-
-
 @pytest.mark.parametrize(
     "texto, cambia",
     [

@@ -85,6 +85,10 @@ def _crear(resultado: Resultado, filtros: Filtros, busqueda: list[tuple[str, str
                 hoja.write_datetime(i, c, datetime.combine(f.fecha, datetime.min.time()), f_fecha)
             elif k in ("nombre", "receptor"):
                 hoja.write_string(i, c, largos[k], f_nombre)
+            elif k == "estatus" and f.cancelada:
+                hoja.write_string(i, c, "CANCELADO", f_centro)
+            elif k == "fecha_pago" and f.fecha_pago:
+                hoja.write_datetime(i, c, datetime.combine(f.fecha_pago, datetime.min.time()), f_fecha)
             elif k == "ruc":
                 hoja.write_number(i, c, int(f.ruc), f_entero)
             elif k == "concepto":

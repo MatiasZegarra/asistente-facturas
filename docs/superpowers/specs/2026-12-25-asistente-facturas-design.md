@@ -10,7 +10,7 @@ Buscar facturas electrónicas de SUNAT escribiendo con palabras propias y descar
 
 **Incluye:** leer XML y PDF de una carpeta, buscar, ver el detalle de una factura y exportar a Excel.
 
-**No incluye:** control de pagos (estatus y fecha de pago se llevan aparte), importar las facturas del Excel actual, varios usuarios, OCR y búsqueda por significado (fase 2).
+**No incluye:** vencimientos y pagos parciales, importar las facturas del Excel actual, varios usuarios, OCR y búsqueda por significado (fase 2).
 
 ## 2. Decisiones tomadas
 
@@ -66,7 +66,8 @@ La ruta indicada es la del XML UBL. "Comprobado" significa que coincidió con la
 | 10 | Detracción (12%) | Fórmula: importe total × porcentaje del XML; 0 si no indica detracción | Sí |
 | 11 | Retención | 0; si un XML la indica, la factura va a revisión hasta definir la regla | Siempre 0 o vacía en el Excel |
 | 12 | Monto neto | Fórmula: total − detracción − retención | Sí |
-| 13-15 | Estatus, fecha de pago, comentarios | Encabezado con celdas vacías | No aplica |
+| 13-14 | Estatus, fecha de pago | Lo que la persona marca en la pantalla (desde el 2026-12-28): `CANCELADO`, que significa pagada, y su fecha. Se guardan por RUC y número en la tabla `pagos`, así que no se pierden al volver a leer la factura | No aplica |
+| 15 | Comentarios | Encabezado con celdas vacías | No aplica |
 | 16 | Emitida a | Nombre legal del receptor (`AccountingCustomerParty`); en PDF, junto a "Señores" o "Cliente" | No |
 
 El monto de detracción del XML viene en soles aunque la factura sea en dólares. Por eso se usa el porcentaje y no ese monto.

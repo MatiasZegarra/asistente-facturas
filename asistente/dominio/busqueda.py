@@ -23,6 +23,7 @@ class Filtros:
     proveedor: str | None = None  # RUC
     numero: str | None = None
     con_detraccion: bool | None = None
+    cancelada: bool | None = None  # pagada
     total_minimo: Decimal | None = None
     total_maximo: Decimal | None = None
     texto_concepto: str | None = None
@@ -84,6 +85,8 @@ def describir(filtros: Filtros, nombres: dict[str, str]) -> list[tuple[str, str]
         salida.append(("Número", filtros.numero))
     if filtros.con_detraccion is not None:
         salida.append(("Detracción", "Con detracción" if filtros.con_detraccion else "Sin detracción"))
+    if filtros.cancelada is not None:
+        salida.append(("Estatus", "Cancelado" if filtros.cancelada else "Sin cancelar"))
     if filtros.total_minimo is not None:
         salida.append(("Total mínimo", f"{filtros.total_minimo:,.2f}"))
     if filtros.total_maximo is not None:

@@ -1,6 +1,7 @@
 """Lo que la aplicación necesita del exterior. Los adaptadores lo cumplen por su forma, sin heredar."""
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
+from datetime import date
 from typing import Protocol
 
 from ..dominio.busqueda import Filtros, Resultado
@@ -25,6 +26,8 @@ class Repositorio(Protocol):
     def reemplazar_factura(self, factura_id: int, f: Factura, archivo: str) -> int: ...
     def liberar_factura(self, factura_id: int) -> None: ...
     def poner_receptor(self, factura_id: int, receptor: str) -> None: ...
+    def marcar_pago(self, ruc: str, clave: str, cancelada: bool, fecha: date | None) -> bool:
+        """False si no existe esa factura."""
 
     # Archivos
     def archivos(self, estado: str | None = None) -> list[Archivo]: ...

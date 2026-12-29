@@ -3,15 +3,15 @@ const $ = (id) => document.getElementById(id);
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const MONEDA = { USD: ["Dólares", "US$"], PEN: ["Soles", "S/"] };
 const COLUMNAS = {
-  numero: "Nro. de factura", fecha: "Fecha de emisión", nombre: "Razón social", receptor: "Emitida a", ruc: "RUC", concepto: "Concepto", moneda: "Moneda",
+  numero: "Nro. de factura", fecha: "Fecha de emisión", nombre: "Razón social", estatus: "Estatus", fecha_pago: "Fecha de pago", receptor: "Emitida a", ruc: "RUC", concepto: "Concepto", moneda: "Moneda",
   importe: "Importe", igv: "IGV", total: "Importe total", detraccion: "Detracción", retencion: "Retención", neto: "Monto neto",
 };
 const GRUPO = { nombre: "Razón social", moneda: "Moneda", facturas: "Facturas", total: "Importe total", neto: "Monto neto" };
-const RESUMEN = ["numero", "fecha", "nombre", "receptor", "concepto", "total", "neto"];
+const RESUMEN = ["numero", "fecha", "nombre", "estatus", "fecha_pago", "receptor", "concepto", "total", "neto"];
 const LARGOS = new Set(["concepto", "nombre", "receptor"]);
 const NUMEROS = new Set(["importe", "igv", "total", "detraccion", "retencion", "neto", "facturas"]);
 const VACIO = {
-  desde: null, hasta: null, moneda: null, proveedor: null, numero: null, con_detraccion: null,
+  desde: null, hasta: null, moneda: null, proveedor: null, numero: null, con_detraccion: null, cancelada: null,
   total_minimo: null, total_maximo: null, texto_concepto: null, agrupar_por_proveedor: false,
 };
 
@@ -72,11 +72,16 @@ function valor(k, r) {
   if (k === "facturas") return r.facturas;
   return NUMEROS.has(k) ? dinero(r[k]) : r[k];
 }
+const PAGO = {
+  estatus: (r) => `<select data-pago="estatus" aria-label="Estatus de ${esc(r.numero)}" class="${r.cancelada ? "on" : ""}"><option value=""></option><option value="si"${r.cancelada ? " selected" : ""}>Cancelado</option></select>`,
+  fecha_pago: (r) => `<input type="date" data-pago="fecha" min="2000-01-01" max="2099-12-31" aria-label="Fecha de pago de ${esc(r.numero)}" value="${r.fecha_pago ?? ""}"${r.cancelada ? "" : " disabled"}>`,
+};
 function tabla(filas, columnas, etiquetas, abrible) {
   const clase = (k, i) => ` class="${NUMEROS.has(k) ? "n" : ""}${LARGOS.has(k) ? " con" : ""}${i ? "" : " pin"}"`;
   const cabecera = columnas.map((k, i) => `<th scope="col"${clase(k, i)}>${etiquetas[k]}</th>`).join("");
   const cuerpo = filas.map((r) => {
     const celdas = columnas.map((k, i) => {
+      if (PAGO[k]) return `<td class="pago${i ? "" : " pin"}">${PAGO[k](r)}</td>`;
       const v = esc(valor(k, r));
       return `<td${clase(k, i)}${LARGOS.has(k) ? ` title="${v}"` : ""}>${abrible && !i ? `<button>${v}</button>` : v}</td>`;
     });
@@ -96,6 +101,8 @@ function titulo(b) {
     periodo(f).texto,
     f.con_detraccion === true && "con detracción",
     f.con_detraccion === false && "sin detracción",
+    f.cancelada === true && (n === 1 ? "cancelada" : "canceladas"),
+    f.cancelada === false && "sin cancelar",
     f.numero && `con número ${f.numero}`,
     f.total_minimo && `desde ${dinero(f.total_minimo)}`,
     f.total_maximo && `hasta ${dinero(f.total_maximo)}`,
@@ -122,6 +129,7 @@ function menus(b) {
     ${menu("moneda", "Moneda", [["", "Ambas monedas"], ["USD", "Dólares"], ["PEN", "Soles"]], f.moneda ?? "")}
     ${menu("proveedor", "Proveedor", provs, f.proveedor ?? "")}
     ${menu("con_detraccion", "Detracción", [["", "Con y sin detracción"], ["true", "Con detracción"], ["false", "Sin detracción"]], String(f.con_detraccion ?? ""))}
+    ${menu("cancelada", "Estatus", [["", "Todos los estatus"], ["false", "Sin cancelar"], ["true", "Canceladas"]], String(f.cancelada ?? ""))}
     <details class="mas${extra ? " on" : ""}"><summary>Más filtros${extra ? ` (${extra})` : ""}</summary><form class="pop"><div class="campos">
       ${campo("numero", "Número de factura", 'maxlength="30"')}
       ${campo("texto_concepto", "El concepto contiene", 'maxlength="100"')}
@@ -197,6 +205,7 @@ async function buscar(texto) {
 }
 async function descargar(cuales) {
   const b = vista;
+  await guardando; // que el Excel incluya el último cambio
   const mensaje = $("res").querySelector("[data-msg]");
   document.querySelectorAll(".baj[open]").forEach((d) => (d.open = false));
   mensaje.textContent = "Creando el Excel…";
@@ -218,7 +227,46 @@ function cambiar(cambios, foco) {
   cerrarFicha();
   return actualizar(foco);
 }
+let guardando = Promise.resolve(); // de uno en uno, para que valga siempre el último cambio
+function marcarPago(control) {
+  const fila = control.closest("[data-f]");
+  const r = vista.datos.facturas.find((f) => f.id === Number(fila.dataset.f));
+  const esFecha = control.dataset.pago === "fecha";
+  if (esFecha && control.validity.badInput) return;
+  if (esFecha && control.value && control.value < "2000") return; // el año está a medio escribir
+  const pago = esFecha ? { cancelada: true, fecha_pago: control.value || null } : { cancelada: Boolean(control.value), fecha_pago: null };
+  const antes = { cancelada: r.cancelada, fecha_pago: r.fecha_pago };
+  const mostrar = (datos) => {
+    Object.assign(r, datos);
+    // La tabla pudo cambiar mientras se guardaba.
+    const actual = vista.datos.facturas.includes(r) && document.querySelector(`tr[data-f="${r.id}"]`);
+    if (!actual) return;
+    const estatus = actual.querySelector("[data-pago=estatus]");
+    const fecha = actual.querySelector("[data-pago=fecha]");
+    if (estatus) {
+      estatus.value = r.cancelada ? "si" : "";
+      estatus.classList.toggle("on", r.cancelada);
+    }
+    if (fecha) {
+      fecha.disabled = !r.cancelada;
+      if (fecha.value !== (r.fecha_pago ?? "")) fecha.value = r.fecha_pago ?? "";
+    }
+  };
+  const avisar = (texto) => {
+    const mensaje = $("res").querySelector("[data-msg]");
+    if (mensaje) mensaje.textContent = texto;
+  };
+  mostrar(pago);
+  guardando = guardando.then(() => pedir("/api/pagos", { ruc: r.ruc, numero: r.numero, ...pago }, "PUT")).then(
+    () => avisar(`Guardado: ${r.numero}${pago.cancelada ? ` cancelada${pago.fecha_pago ? ` el ${dia(pago.fecha_pago)}` : ""}` : " sin cancelar"}`),
+    (e) => {
+      mostrar(antes);
+      avisar(`No se guardó ${r.numero}. ${e.message}`);
+    },
+  );
+}
 $("res").addEventListener("change", (e) => {
+  if (e.target.dataset.pago) return marcarPago(e.target);
   const { k } = e.target.dataset;
   const v = e.target.value;
   if (k === "periodo") {
@@ -226,7 +274,7 @@ $("res").addEventListener("change", (e) => {
     const r = !v ? { desde: null, hasta: null } : v.length === 4 ? { desde: `${v}-01-01`, hasta: `${v}-12-31` } : rangoMes(v);
     cambiar(r, "[data-k=periodo]");
   } else if (k) {
-    cambiar({ [k]: !v ? null : k === "con_detraccion" ? v === "true" : v }, `[data-k=${k}]`);
+    cambiar({ [k]: !v ? null : ["con_detraccion", "cancelada"].includes(k) ? v === "true" : v }, `[data-k=${k}]`);
   } else if (e.target.type === "checkbox") {
     const antes = columnasDe(vista);
     vista.columnas = Object.keys(COLUMNAS).filter((c) => (c === v ? e.target.checked : antes.includes(c)));
@@ -240,6 +288,7 @@ $("res").addEventListener("submit", (e) => {
   cambiar(Object.fromEntries([...new FormData(e.target)].map(([k, v]) => [k, v.trim() || null])), ".mas summary");
 });
 $("res").addEventListener("click", (e) => {
+  if (e.target.closest(".pago")) return; // editar no abre el detalle
   const t = e.target.closest("button") ?? e.target;
   const fila = t.closest("[data-f]");
   if (fila) ficha(vista, Number(fila.dataset.f), fila);

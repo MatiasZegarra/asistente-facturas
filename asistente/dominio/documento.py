@@ -1,5 +1,6 @@
 """Lo que se guarda de cada factura y de cada archivo de la carpeta."""
 from dataclasses import dataclass
+from datetime import date
 
 from .factura import Factura, NoEsFactura
 
@@ -11,6 +12,8 @@ class FacturaGuardada(Factura):
     id: int
     nombre_corto: str | None
     archivo: str
+    cancelada: bool = False  # pagada, según lo marcó la persona
+    fecha_pago: date | None = None
 
     @property
     def nombre(self) -> str:

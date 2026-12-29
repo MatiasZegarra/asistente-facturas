@@ -12,7 +12,7 @@ from typing import Annotated, Literal
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from ....aplicacion.buscar import buscar
 from ....aplicacion.exportar import exportar
@@ -21,6 +21,7 @@ from ....aplicacion.procesar import procesar
 from ....aplicacion.puertos import Carpeta, Exportador, LectorDocumentos, Repositorio
 from ....dominio.busqueda import COLUMNAS, Filtros, Total
 from ....dominio.documento import Archivo, FacturaGuardada
+from ....dominio.factura import normalizar_numero
 
 registro = logging.getLogger(__name__)
 WEB = Path(__file__).parent / "estaticos"
@@ -39,6 +40,7 @@ class FiltrosEntrada(BaseModel):
     proveedor: Annotated[str, Field(pattern=r"^\d{11}$")] | None = None
     numero: Annotated[str, Field(max_length=30)] | None = None
     con_detraccion: bool | None = None
+    cancelada: bool | None = None
     total_minimo: Monto | None = None
     total_maximo: Monto | None = None
     texto_concepto: Annotated[str, Field(max_length=100)] | None = None
@@ -69,6 +71,20 @@ class Pregunta(BaseModel):
     anteriores: FiltrosEntrada | None = None
 
 
+class Pago(BaseModel):
+    # Por RUC y número: el identificador interno puede cambiar al volver a leer una factura.
+    ruc: Annotated[str, Field(pattern=r"^\d{11}$")]
+    numero: Annotated[str, Field(max_length=30)]
+    cancelada: bool
+    fecha_pago: Annotated[date, Field(ge=date(2000, 1, 1))] | None = None
+
+    @model_validator(mode="after")
+    def fecha_solo_si_cancelada(self):
+        if self.fecha_pago and not self.cancelada:
+            raise ValueError("La fecha de pago es solo para facturas canceladas.")
+        return self
+
+
 class NombreCorto(BaseModel):
     nombre_corto: Annotated[str, Field(max_length=80)]
 
@@ -95,7 +111,7 @@ def _factura(f: FacturaGuardada, pdf: str | None = None, diferencia: str | None 
         "total": _dinero(f.total), "pct_detraccion": f"{(f.pct_detraccion * 100).normalize():f}",
         "detraccion": _dinero(f.detraccion), "retencion": "0.00", "neto": _dinero(f.neto),
         "origen": f.origen, "archivo": f.archivo, "pdf": pdf, "diferencia": diferencia,
-        "receptor": f.receptor,
+        "receptor": f.receptor, "cancelada": f.cancelada, "fecha_pago": f.fecha_pago and f.fecha_pago.isoformat(),
     }
 
 
@@ -221,6 +237,12 @@ def crear_app(
             contenido = exportar(a, exportador, b.filtros.filtros(), b.pregunta, ahora, b.columnas)
         nombre = f"facturas-{ahora:%Y-%m-%d-%H%M%S}.xlsx"
         return Response(contenido, media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="{nombre}"'})
+
+    @app.put("/api/pagos", status_code=204)
+    def marcar_pago(p: Pago) -> None:
+        with abrir() as a:
+            if not a.marcar_pago(p.ruc, normalizar_numero(p.numero), p.cancelada, p.fecha_pago):
+                raise HTTPException(404, "No encontré esa factura. Vuelve a buscar.")
 
     @app.put("/api/proveedores/{ruc}", status_code=204)
     def nombre_corto(ruc: str, n: NombreCorto) -> None:

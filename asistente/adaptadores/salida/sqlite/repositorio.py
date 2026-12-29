@@ -26,6 +26,10 @@ CREATE TABLE IF NOT EXISTS lineas (
     factura_id INTEGER NOT NULL REFERENCES facturas(id) ON DELETE CASCADE,
     orden INTEGER NOT NULL, descripcion TEXT NOT NULL, PRIMARY KEY (factura_id, orden)
 );
+-- Las facturas canceladas. Sin referencia a facturas: la marca debe seguir ahí si la factura se borra y se vuelve a leer.
+CREATE TABLE IF NOT EXISTS pagos (
+    ruc TEXT NOT NULL, clave TEXT NOT NULL, fecha TEXT, PRIMARY KEY (ruc, clave)
+);
 CREATE TABLE IF NOT EXISTS archivos (
     ruta TEXT PRIMARY KEY, huella TEXT NOT NULL, tipo TEXT NOT NULL,
     estado TEXT NOT NULL CHECK (estado IN ('leido', 'revisar')),
@@ -75,7 +79,8 @@ class RepositorioSQLite:
     def _seleccionar(self, donde: str = "1", valores: tuple = ()) -> list[FacturaGuardada]:
         """`donde` es SQL escrito en el código; los valores van siempre como parámetros."""
         filas = self._db.execute(
-            f"SELECT f.*, p.razon_legal, p.nombre_corto FROM facturas f JOIN proveedores p USING (ruc) "
+            f"SELECT f.*, p.razon_legal, p.nombre_corto, g.ruc IS NOT NULL AS cancelada, g.fecha AS fecha_pago FROM facturas f "
+            f"JOIN proveedores p ON p.ruc = f.ruc LEFT JOIN pagos g ON g.ruc = f.ruc AND g.clave = f.clave "
             f"WHERE {donde} ORDER BY f.fecha, f.ruc, f.clave",
             valores,
         ).fetchall()
@@ -89,6 +94,7 @@ class RepositorioSQLite:
                 importe=Decimal(r["importe"]) / 100, igv=Decimal(r["igv"]) / 100, total=Decimal(r["total"]) / 100,
                 pct_detraccion=Decimal(r["pct_detraccion"]), conceptos=tuple(lineas.get(r["id"], ())),
                 origen=r["origen"], archivo=r["archivo"], receptor=r["receptor"],
+                cancelada=bool(r["cancelada"]), fecha_pago=date.fromisoformat(r["fecha_pago"]) if r["fecha_pago"] else None,
             )
             for r in filas
         ]
@@ -126,6 +132,8 @@ class RepositorioSQLite:
                 agregar("f.clave = ?", clave)
         if filtros.con_detraccion is not None:
             agregar("(CAST(f.pct_detraccion AS REAL) > 0) = ?", int(filtros.con_detraccion))
+        if filtros.cancelada is not None:
+            agregar("(g.ruc IS NOT NULL) = ?", int(filtros.cancelada))
         if filtros.total_minimo is not None:
             agregar("f.total >= ?", int(filtros.total_minimo * 100))
         if filtros.total_maximo is not None:
@@ -181,6 +189,18 @@ class RepositorioSQLite:
 
     def poner_receptor(self, factura_id: int, receptor: str) -> None:
         self._db.execute("UPDATE facturas SET receptor = ? WHERE id = ?", (receptor, factura_id))
+
+    def marcar_pago(self, ruc: str, clave: str, cancelada: bool, fecha: date | None) -> bool:
+        if self.buscar_referencia(ruc, clave) is None:
+            return False
+        if cancelada:
+            self._db.execute(
+                "INSERT INTO pagos VALUES (?, ?, ?) ON CONFLICT (ruc, clave) DO UPDATE SET fecha = excluded.fecha",
+                (ruc, clave, fecha.isoformat() if fecha else None),
+            )
+        else:
+            self._db.execute("DELETE FROM pagos WHERE ruc = ? AND clave = ?", (ruc, clave))
+        return True
 
     def archivos(self, estado: str | None = None) -> list[Archivo]:
         filas = self._db.execute("SELECT * FROM archivos WHERE ? IS NULL OR estado = ? ORDER BY ruta", (estado, estado))

@@ -13,7 +13,16 @@ from ..dominio.texto import plano
 from ..dominio.busqueda import Filtros
 from .ortografia import corregir
 
-AVISO_PAGOS = "El estado y la fecha de pago no están en la aplicación, porque se llevan aparte. Te muestro las facturas sin tenerlo en cuenta."
+AVISO_VENCIDAS = "La aplicación no conoce las fechas de vencimiento. Te muestro las facturas sin tenerlo en cuenta."
+AVISO_EMISION = "Las fechas se buscan por emisión, no por fecha de pago."
+_AUXILIARES = r"(?:(?:se|me|nos|le|les|ha|han|he|hemos|est[ea]n?|fue|fueron|sido|ya) )*"
+_PAGAR = r"(?:pagar|cancelar)"
+_PAGADO = r"(?:(?:pag|cancel)(?:ad[oa]s?|amos|aron)|pague|cancele)"
+SIN_CANCELAR = (
+    rf"\b(?:pendientes?(?: (?:de|por) (?:pago|cancelacion|{_PAGAR}))?|falta[n]?(?: por)? {_PAGAR}|(?:por|sin) {_PAGAR}|impag[oa]s?|en blanco"
+    rf"|deb(?:o|emos)|(?:que )?(?:(?:aun|todavia) )?no {_AUXILIARES}{_PAGADO})\b"
+)
+CANCELADAS = rf"\b(?:que )?{_AUXILIARES}(?:{_PAGADO}|(?<=se )(?:pago|cancelo))\b"
 MESES = {
     m: i
     for i, nombres in enumerate(
@@ -33,9 +42,9 @@ RELLENO = set(
 )
 GENERICAS = set("servicios servicio empresa comercial compania corporacion grupo peru general generales sociedad anonima cerrada hijos industrias".split())
 # Se corrigen hacia estas palabras; las otras son correctas y no deben «corregirse».
-CLAVE = "factura facturas dolares soles moneda monedas ambas detraccion proveedor proveedores trimestre semestre quincena pasado anterior ultimo mayores menores".split()
+CLAVE = "cancelada canceladas cancelar factura facturas dolares soles moneda monedas ambas detraccion proveedor proveedores trimestre semestre quincena pasado anterior ultimo mayores menores".split()
 OTRAS = set(
-    "dolar extranjera nacional americanos nuevos primer primera segundo segunda tercer cuarto presente cualquier empresas mayor menor superior superiores "
+    "cancelado cancelados cancelamos cancelaron cancele cancelo cancelacion pague debemos impaga impagas impago impagos todavia blanco dolar extranjera nacional americanos nuevos primer primera segundo segunda tercer cuarto presente cualquier empresas mayor menor superior superiores "
     "inferior inferiores igual iguales minimo maximo entre partir superen supere superan pasen pase pasan excedan exceda pendiente pendientes pagada "
     "pagadas pagado pagados pagar pagamos pagaron falta faltan vencida vencidas estado estatus numero semana semanas solamente unicamente ahora tambien "
     "ademas agrupado agrupada agrupadas agrupar compara comparar ranking quien quienes contienen contenga sobre relacionado relacionada compramos gastamos "
@@ -91,6 +100,7 @@ class _Lector:
         self.texto = f" {' '.join(plano(texto).split())} "
         self.hoy = hoy
         self.cambios: dict = {}
+        self.vencidas = self.fecha_pago = False
 
     def tomar(self, patron: str, accion) -> None:
         """Retira cada coincidencia cuya acción no devuelva False."""
@@ -244,14 +254,22 @@ class _Lector:
     def agrupar(self) -> None:
         self.tomar(r"\b(?:agrupad\w+ )?por (?:cada )?(?:proveedor|empresa)(?:es)?\b", lambda m: self.poner(agrupar_por_proveedor=True))
 
-    def pagos(self) -> bool:
-        antes = self.texto
-        self.tomar(
-            r"\b(?:pendientes?(?: de pago| por pagar)?|(?:por|falta[n]?|sin) pagar|(?:no )?pagad[oa]s?|(?:que )?(?:ya )?(?:no )?(?:se )?pag(?:amos|aron|ue|o)"
-            r"|vencid[oa]s?|impag[oa]s?|(?:fecha|estado|estatus) de pago|estatus)\b",
-            lambda m: None,
-        )
-        return self.texto != antes
+    def pagos(self) -> None:
+        """Si está cancelada, es decir, pagada. Las fechas de la pregunta siguen siendo de emisión."""
+        vistos = set()
+        self.tomar(r"\bvencid[oa]s?\b", lambda m: setattr(self, "vencidas", True))
+        self.tomar(r"\bfechas? de pago\b", lambda m: setattr(self, "fecha_pago", True))
+        self.tomar(r"\b(?:(?:estado|estatus) de pago|estatus)\b", lambda m: None)
+        self.tomar(SIN_CANCELAR, lambda m: vistos.add(False))
+        self.tomar(CANCELADAS, lambda m: vistos.add(True))
+        if vistos:
+            self.poner(cancelada=vistos.pop() if len(vistos) == 1 else None)
+
+    def aviso(self) -> str | None:
+        if self.vencidas:
+            return AVISO_VENCIDAS
+        con_fechas = {"desde", "hasta"} & self.cambios.keys()
+        return AVISO_EMISION if con_fechas and (self.fecha_pago or self.cambios.get("cancelada")) else None
 
     def proveedor(self, proveedores: list[dict], vocabulario: set[str]) -> None:
         self.tomar(r"\b(\d{11})\b", lambda m: self.poner(proveedor=m[1]))
@@ -304,7 +322,7 @@ def interpretar(texto: str, hoy: date, proveedores: list[dict], conceptos: list[
     seguimiento = anteriores is not None and SEGUIMIENTO.match(r.texto.strip(" ¿¡")) is not None
     if seguimiento:
         r.texto = f" {SEGUIMIENTO.sub('', r.texto.strip(' ¿¡'))} "
-    sobre_pagos = r.pagos()
+    r.pagos()
     r.numero()
     r.agrupar()
     r.proveedor(proveedores, vocabulario)
@@ -315,4 +333,4 @@ def interpretar(texto: str, hoy: date, proveedores: list[dict], conceptos: list[
     r.detraccion()
     r.concepto(conceptos)
     base = anteriores if seguimiento else Filtros()
-    return Interpretacion(replace(base, **r.cambios), r.cambios, r.sobrante(), AVISO_PAGOS if sobre_pagos else None, seguimiento, texto, correcciones)
+    return Interpretacion(replace(base, **r.cambios), r.cambios, r.sobrante(), r.aviso(), seguimiento, texto, correcciones)
